@@ -370,7 +370,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Menu className="h-5 w-5" />
             </button>
 
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-800">
+            <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-800">
               DEMO ENVIRONMENT
             </span>
 
@@ -508,7 +508,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   setProfileOpen((o) => !o)
                   setNotifOpen(false)
                 }}
-                className="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-1 hover:bg-slate-50"
+                className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1 hover:bg-slate-50"
               >
                 <div className="flex h-6 w-6 items-center justify-center rounded-full bg-navy-900 text-[11px] font-semibold text-white">
                   RS

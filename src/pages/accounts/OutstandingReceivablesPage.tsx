@@ -5,7 +5,8 @@ import { useERP } from '@/store/ERPContext'
 import { getAgeingBucket, getInvoiceOutstanding, type AgeingBucket } from '@/lib/erp-engine'
 import { formatDate, formatINR } from '@/lib/formatters'
 import { exportToExcel } from '@/lib/export-utils'
-import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
+import { PageHeader } from '@/components/shared/PageHeader'
+import { Badge } from '@/components/ui/badge'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
@@ -69,12 +70,20 @@ export function OutstandingReceivablesPage() {
       key: 'age',
       header: 'Ageing Bucket',
       sortValue: (r) => r.ageDays,
-      render: (r) => (
-        <div className="flex items-center gap-1.5">
-          <StatusBadge status={r.bucket === '90+ Days' ? 'Overdue' : r.bucket === '61-90 Days' ? 'Expiring in 30 Days' : r.bucket} />
-          <span className="text-[10px] text-slate-500">({r.ageDays}d)</span>
-        </div>
-      ),
+      render: (r) => {
+        const variant =
+          r.bucket === '90+ Days'
+            ? 'red'
+            : r.bucket === '61-90 Days' || r.bucket === '31-60 Days'
+              ? 'orange'
+              : 'blue'
+        return (
+          <div className="flex items-center gap-1.5">
+            <Badge variant={variant}>{r.bucket}</Badge>
+            <span className="text-[10px] text-slate-500">({r.ageDays}d)</span>
+          </div>
+        )
+      },
     },
     {
       key: 'act',

@@ -348,13 +348,41 @@ export function computeAccountingReports(state: ERPState, fromDate?: string, toD
   )
   const netGSTPayable = round2(Math.max(0, salesGST - purchaseGST))
 
-  // Trial Balance Rows (Opening, Period, Closing)
+  const periodInvoices = state.salesInvoices.filter((i) => i.status !== 'Cancelled' && inRange(i.invoiceDate))
+  const periodReceipts = state.receipts.filter((r) => inRange(r.date))
+  const periodCreditNotes = state.creditNotes.filter((cn) => inRange(cn.date))
+  const periodPurchaseInvoices = state.purchaseInvoices.filter((p) => inRange(p.billDate))
+  const periodSupplierPayments = state.supplierPayments.filter((sp) => inRange(sp.date))
+  const periodExpenses = state.expenses.filter((e) => e.category !== 'Fixed Asset' && inRange(e.date))
+
+  const periodInvoicesGross = round2(periodInvoices.reduce((s, i) => s + i.grandTotal, 0))
+  const periodSalesRoundOff = round2(periodInvoices.reduce((s, i) => s + i.roundOff, 0))
+  const periodReceiptsSum = round2(periodReceipts.reduce((s, r) => s + r.amountReceived, 0))
+  const periodCreditNotesGross = round2(periodCreditNotes.reduce((s, cn) => s + cn.totalAmount, 0))
+  const periodCreditNotesTaxable = round2(periodCreditNotes.reduce((s, cn) => s + cn.taxableAmount, 0))
+  const periodCreditNotesGST = round2(periodCreditNotesGross - periodCreditNotesTaxable)
+
+  const periodPurchasesGross = round2(periodPurchaseInvoices.reduce((s, p) => s + p.grandTotal, 0))
+  const periodPurchaseRoundOff = round2(
+    periodPurchasesGross - purchaseTaxable - purchaseGST
+  )
+  const periodSupplierPaidSum = round2(periodSupplierPayments.reduce((s, p) => s + p.amountPaid, 0))
+  const periodExpensesSum = round2(periodExpenses.reduce((s, e) => s + e.amount, 0))
+
+  const openingDebtors = round2(state.customers.reduce((s, c) => s + c.openingBalance, 0))
+  const openingCreditors = round2(state.suppliers.reduce((s, sup) => s + sup.openingBalance, 0))
+  const openingCapitalAndReserves = round2(
+    fixedAssets + openingCashAndBank + openingDebtors + inventoryValue - openingCreditors
+  )
+  const netRoundOff = round2(periodSalesRoundOff - periodPurchaseRoundOff)
+
+  // Trial Balance Rows (Double-entry balanced across Opening, Period & Closing)
   const trialBalance = [
     {
-      ledger: 'Capital Account (Fredna Promoters)',
+      ledger: 'Capital & Opening Reserves (Fredna Promoters)',
       group: 'Capital',
       openingDr: 0,
-      openingCr: 4500000,
+      openingCr: openingCapitalAndReserves,
       periodDr: 0,
       periodCr: 0,
     },
@@ -371,22 +399,19 @@ export function computeAccountingReports(state: ERPState, fromDate?: string, toD
       group: 'Current Assets',
       openingDr: openingCashAndBank,
       openingCr: 0,
-      periodDr: round2(totalReceiptsAmount),
-      periodCr: round2(totalSupplierPaid + totalExpensesPaid),
+      periodDr: periodReceiptsSum,
+      periodCr: round2(periodSupplierPaidSum + periodExpensesSum),
     },
     {
       ledger: 'Sundry Debtors (Trade Receivables)',
       group: 'Current Assets',
-      openingDr: round2(state.customers.reduce((s, c) => s + c.openingBalance, 0)),
+      openingDr: openingDebtors,
       openingCr: 0,
-      periodDr: round2(allActiveInvoices.reduce((s, i) => s + i.grandTotal, 0)),
-      periodCr: round2(
-        totalReceiptsAmount +
-          state.creditNotes.reduce((s, cn) => s + cn.totalAmount, 0)
-      ),
+      periodDr: periodInvoicesGross,
+      periodCr: round2(periodReceiptsSum + periodCreditNotesGross),
     },
     {
-      ledger: 'Closing Inventory / Stock-in-Hand',
+      ledger: 'Opening / Base Stock-in-Hand',
       group: 'Current Assets',
       openingDr: inventoryValue,
       openingCr: 0,
@@ -397,16 +422,16 @@ export function computeAccountingReports(state: ERPState, fromDate?: string, toD
       ledger: 'Sundry Creditors (Trade Payables)',
       group: 'Current Liabilities',
       openingDr: 0,
-      openingCr: round2(state.suppliers.reduce((s, sup) => s + sup.openingBalance, 0)),
-      periodDr: round2(totalSupplierPaid),
-      periodCr: round2(state.purchaseInvoices.reduce((s, p) => s + p.grandTotal, 0)),
+      openingCr: openingCreditors,
+      periodDr: periodSupplierPaidSum,
+      periodCr: periodPurchasesGross,
     },
     {
       ledger: 'Output GST Payable (CGST/SGST/IGST)',
       group: 'Duties & Taxes',
       openingDr: 0,
       openingCr: 0,
-      periodDr: 0,
+      periodDr: periodCreditNotesGST,
       periodCr: salesGST,
     },
     {
@@ -422,7 +447,7 @@ export function computeAccountingReports(state: ERPState, fromDate?: string, toD
       group: 'Direct Income',
       openingDr: 0,
       openingCr: 0,
-      periodDr: salesReturnsTotal,
+      periodDr: periodCreditNotesTaxable,
       periodCr: salesRevenue,
     },
     {
@@ -438,8 +463,16 @@ export function computeAccountingReports(state: ERPState, fromDate?: string, toD
       group: 'Indirect Expense',
       openingDr: 0,
       openingCr: 0,
-      periodDr: operatingExpenses,
+      periodDr: periodExpensesSum,
       periodCr: 0,
+    },
+    {
+      ledger: 'Invoice Round-Off Account',
+      group: 'Indirect Income / Expense',
+      openingDr: 0,
+      openingCr: 0,
+      periodDr: netRoundOff < 0 ? Math.abs(netRoundOff) : 0,
+      periodCr: netRoundOff > 0 ? netRoundOff : 0,
     },
   ].map((row) => {
     const net = row.openingDr - row.openingCr + row.periodDr - row.periodCr

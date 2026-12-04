@@ -867,8 +867,13 @@ export function buildInitialBatches(products: Product[]): ProductBatch[] {
     540,
   ]
 
+  let expOffsetIdx = 0
   batchProducts.forEach((p, idx) => {
-    const firstOffset = idx < expiryOffsets.length ? expiryOffsets[idx] : 180 + (idx % 6) * 60
+    const firstOffset = p.expiryTrackingEnabled
+      ? expOffsetIdx < expiryOffsets.length
+        ? expiryOffsets[expOffsetIdx++]
+        : 180 + (idx % 6) * 60
+      : 1400
     const q1 = Math.max(2, Math.ceil(p.currentStock * 0.45))
     const q2 = Math.max(0, p.currentStock - q1)
     const supId = INITIAL_SUPPLIERS[idx % INITIAL_SUPPLIERS.length].id

@@ -369,7 +369,7 @@ export function DashboardPage() {
           </CardHeader>
           <CardContent className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={salesVsPurchaseTrend}>
+              <AreaChart data={salesVsPurchaseTrend} margin={{ top: 8, right: 22, left: 4, bottom: 0 }}>
                 <defs>
                   <linearGradient id="salesGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#2563EB" stopOpacity={0.28} />
@@ -416,7 +416,7 @@ export function DashboardPage() {
           </CardHeader>
           <CardContent className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={salesVsPurchaseTrend}>
+              <LineChart data={salesVsPurchaseTrend} margin={{ top: 8, right: 22, left: 4, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                 <XAxis dataKey="period" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `₹${Math.round(v / 1000)}k`} />
