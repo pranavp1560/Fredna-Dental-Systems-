@@ -115,7 +115,7 @@ export function LineItemsEditor({
                     <Select
                       value={it.productId}
                       onChange={(e) => updateRow(idx, { productId: e.target.value })}
-                      className="h-8 text-xs"
+                      className="h-9 max-w-[260px] truncate text-xs"
                     >
                       {products.map((prod) => (
                         <option key={prod.id} value={prod.id}>

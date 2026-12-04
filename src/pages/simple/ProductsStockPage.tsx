@@ -233,7 +233,7 @@ export function ProductsStockPage() {
       key: 'sku',
       header: 'SKU',
       sortValue: (r) => r.product.sku,
-      render: (r) => <span className="font-mono text-[11px] font-semibold text-navy-900">{r.product.sku}</span>,
+      render: (r) => <span className="whitespace-nowrap font-mono text-[11px] font-semibold text-navy-900">{r.product.sku}</span>,
     },
     {
       key: 'cat',
@@ -243,58 +243,58 @@ export function ProductsStockPage() {
     },
     {
       key: 'pur',
-      header: 'Purchase Price',
+      header: 'Purchase',
       align: 'right',
       sortValue: (r) => r.product.purchasePrice,
-      render: (r) => formatINR(r.product.purchasePrice),
+      render: (r) => <span className="whitespace-nowrap">{formatINR(r.product.purchasePrice)}</span>,
     },
     {
       key: 'sell',
-      header: 'Selling Price',
+      header: 'Selling',
       align: 'right',
       sortValue: (r) => r.product.sellingPrice,
-      render: (r) => <span className="font-semibold text-slate-900">{formatINR(r.product.sellingPrice)}</span>,
+      render: (r) => <span className="whitespace-nowrap font-semibold text-slate-900">{formatINR(r.product.sellingPrice)}</span>,
     },
     {
       key: 'stock',
-      header: 'Available Stock',
+      header: 'Stock',
       align: 'right',
       sortValue: (r) => r.metrics.availableQty,
       render: (r) => (
-        <span className="font-bold text-slate-900">
+        <span className="whitespace-nowrap font-bold text-slate-900">
           {r.metrics.availableQty} {r.product.uom}
         </span>
       ),
     },
     {
       key: 'batch',
-      header: 'Batch Number',
+      header: 'Batch #',
       render: (r) =>
         r.primaryBatch ? (
-          <span className="font-mono text-[11px] font-medium text-slate-700">{r.primaryBatch.batchNumber}</span>
+          <span className="whitespace-nowrap font-mono text-[11px] font-medium text-slate-700">{r.primaryBatch.batchNumber}</span>
         ) : (
           <span className="text-slate-400">-</span>
         ),
     },
     {
       key: 'expiry',
-      header: 'Expiry Date',
+      header: 'Expiry',
       sortValue: (r) => r.primaryBatch?.expiryDate || '9999-12-31',
       render: (r) =>
         r.primaryBatch && r.product.expiryTrackingEnabled ? (
-          <div>
+          <div className="whitespace-nowrap">
             <div className="text-xs">{formatDate(r.primaryBatch.expiryDate)}</div>
             {r.expInfo.status !== 'Good Stock' && r.expInfo.status !== 'No Expiry' && (
               <StatusBadge status={r.expInfo.status} />
             )}
           </div>
         ) : (
-          <span className="text-[11px] text-slate-400">Non-Expiring</span>
+          <span className="whitespace-nowrap text-[11px] text-slate-400">Non-Expiring</span>
         ),
     },
     {
       key: 'status',
-      header: 'Stock Status',
+      header: 'Status',
       render: (r) => <StatusBadge status={r.metrics.stockStatus} />,
     },
     {
@@ -360,7 +360,7 @@ export function ProductsStockPage() {
         </Select>
       </div>
 
-      <DataTable data={filtered} columns={columns} keyExtractor={(r) => r.product.id} pageSize={15} />
+      <DataTable data={filtered} columns={columns} keyExtractor={(r) => r.product.id} pageSize={15} compact />
 
       {/* Add / Edit Product Modal */}
       <Dialog open={prodModalOpen} onOpenChange={setProdModalOpen}>
