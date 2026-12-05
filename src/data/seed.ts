@@ -676,7 +676,7 @@ export const INITIAL_SUPPLIERS: Supplier[] = [
   },
 ]
 
-// 85 realistic dental products across all 8 required categories
+// 43 FDS Stock products across Fredna Dental Systems categories (Total Stock = 13,257 Units)
 type ProductSeedTuple = [
   string, // name
   ProductCategory,
@@ -694,106 +694,58 @@ type ProductSeedTuple = [
 ]
 
 const PRODUCT_SEEDS: ProductSeedTuple[] = [
-  // Dental Crowns (11)
-  ['PFM Porcelain Fused to Metal Crown - Anterior', 'Dental Crowns', 'Fredna Lab Series', '90212900', 12, 'PCS', 1150, 1850, 2200, 30, 85, true, false],
-  ['PFM Porcelain Fused to Metal Crown - Posterior', 'Dental Crowns', 'Fredna Lab Series', '90212900', 12, 'PCS', 1200, 1950, 2350, 30, 92, true, false],
-  ['Full Metal Ni-Cr Cast Crown', 'Dental Crowns', 'Fredna Lab Series', '90212900', 12, 'PCS', 650, 1100, 1400, 25, 64, true, false],
-  ['Monolithic Full Contour Crown - Shade A2', 'Dental Crowns', 'Ivoclar Vivadent', '90212900', 12, 'PCS', 2100, 3200, 3800, 20, 48, true, false],
-  ['Pediatric Strip Crown Kit (64 Assorted)', 'Dental Crowns', '3M ESPE', '90212900', 12, 'KIT', 4800, 6900, 7800, 10, 14, true, true],
-  ['Temporary Polycarbonate Crown Refill - Central', 'Dental Crowns', '3M ESPE', '90212900', 12, 'BOX', 950, 1450, 1750, 15, 11, true, true],
-  ['PMMA CAD/CAM Temporary Crown Bridge Block', 'Dental Crowns', 'Fredna Lab Series', '90212900', 12, 'PCS', 1400, 2250, 2700, 20, 52, true, false],
-  ['Cobalt-Chromium Laser Sintered Crown', 'Dental Crowns', 'Dentsply Sirona', '90212900', 12, 'PCS', 1350, 2150, 2550, 25, 40, true, false],
-  ['Titanium Custom Implant Crown Blank', 'Dental Crowns', 'Straumann', '90212900', 12, 'PCS', 3400, 5200, 6100, 12, 18, true, false],
-  ['Pre-veneered Pediatric Anterior Crown', 'Dental Crowns', 'NuSmile Demo', '90212900', 12, 'PCS', 1250, 1900, 2300, 20, 8, true, true],
-  ['Gold-Plated Demonstration Typodont Crown', 'Dental Crowns', 'Fredna Lab Series', '90212900', 12, 'PCS', 800, 1350, 1650, 15, 29, false, false],
+  // Dental Implants (2)
+  ['Dental Implant Fixture', 'Dental Implants', 'Fredna Implant', '90212900', 5, 'PCS', 2400, 3800, 4500, 200, 3555, true, true],
+  ['SANTA', 'Dental Implants', 'Fredna Implant', '90212900', 5, 'PCS', 2200, 3450, 4100, 50, 434, true, true],
 
-  // Dental Caps (10)
-  ['Stainless Steel Primary Molar Cap - Upper Left', 'Dental Caps', '3M ESPE', '90212900', 12, 'BOX', 1650, 2450, 2900, 20, 54, true, true],
-  ['Stainless Steel Primary Molar Cap - Lower Right', 'Dental Caps', '3M ESPE', '90212900', 12, 'BOX', 1650, 2450, 2900, 20, 47, true, true],
-  ['Pre-Crimped Kids Dental Cap Assortment (48 Caps)', 'Dental Caps', 'Shofu', '90212900', 12, 'KIT', 5200, 7400, 8500, 8, 12, true, true],
-  ['Iso-Form Tin-Silver Temporary Molar Cap (Box/5)', 'Dental Caps', '3M ESPE', '90212900', 12, 'BOX', 1300, 1980, 2400, 15, 26, true, true],
-  ['Zirconia Pediatric Anterior Dental Cap', 'Dental Caps', 'Fredna Lab Series', '90212900', 12, 'PCS', 1450, 2200, 2650, 20, 38, true, false],
-  ['Preformed Aluminum Temporary Dental Cap (100s)', 'Dental Caps', 'Coltene', '90212900', 12, 'BOX', 1100, 1650, 1950, 18, 9, true, true],
-  ['Anodized Titanium Healing Cap 4.5mm', 'Dental Caps', 'Nobel Biocare', '90212900', 12, 'PCS', 1900, 2950, 3500, 20, 41, true, true],
-  ['Prosthetic Cover Screw & Healing Cap Set', 'Dental Caps', 'Straumann', '90212900', 12, 'SET', 2300, 3550, 4200, 15, 24, true, true],
-  ['Polycarbonate Preformed Canine Cap (Box/10)', 'Dental Caps', 'Directa Demo', '90212900', 12, 'BOX', 890, 1380, 1650, 15, 31, true, false],
-  ['Laser-Marked Stainless Steel Cap Refill D4', 'Dental Caps', '3M ESPE', '90212900', 12, 'PACK', 780, 1180, 1450, 25, 19, true, true],
+  // Abutments & Prosthetics (21)
+  ['ABUTMENT SCREW', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 280, 480, 600, 30, 25, true, false],
+  ['ANGLED ABUTMENT', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 950, 1550, 1900, 25, 97, true, false],
+  ['BIOARK ABUTMENT', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 1100, 1750, 2100, 30, 256, true, false],
+  ['CEMENTED ABUTMENT', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 780, 1280, 1550, 25, 126, true, false],
+  ['FIXTURE LAB ANALAOG', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90184900', 12, 'PCS', 360, 620, 750, 25, 177, true, false],
+  ['GUIDE PIN', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90184900', 12, 'PCS', 320, 540, 680, 20, 54, true, false],
+  ['HEALING ABUTMENT', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 520, 880, 1080, 30, 206, true, false],
+  ['Milling Abutment', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 890, 1450, 1750, 20, 79, true, false],
+  ['MIULTI ABUTMENT CYLINDER SCREW', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 310, 520, 650, 25, 20, true, false],
+  ['MULTI ABUTMENT', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 1450, 2250, 2700, 40, 421, true, false],
+  ['MULTI ABUTMENT OUTER SCREW', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 290, 490, 600, 20, 12, true, false],
+  ['MULTI ANGLED ABUTMENT', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 1650, 2550, 3050, 40, 391, true, false],
+  ['MULTI HEALING CAP', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 420, 720, 880, 25, 22, true, false],
+  ['MULTI LAB ANALOG', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90184900', 12, 'PCS', 410, 690, 850, 25, 23, true, false],
+  ['MULTI PICKUP IMPRESSION COPING', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90184900', 12, 'PCS', 560, 920, 1120, 20, 12, true, false],
+  ['MULTI PLASTIC CYLINDER', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 12, 'PCS', 390, 650, 800, 20, 70, true, false],
+  ['MULTI TRANSFER IMPRESSION COPING', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90184900', 12, 'PCS', 540, 890, 1080, 20, 66, true, false],
+  ['PICKUP IMPRESSION COPING', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90184900', 12, 'PCS', 480, 790, 960, 20, 86, true, false],
+  ['TEMPORARY ABUTMENT', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 620, 1020, 1250, 20, 40, true, false],
+  ['TI-BASE ABUTMENT', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90212900', 5, 'PCS', 850, 1380, 1680, 25, 97, true, false],
+  ['TRANSFER IMPRESSION COPING', 'Abutments & Prosthetics', 'Fredna Prosthetics', '90184900', 12, 'PCS', 450, 750, 920, 20, 77, true, false],
 
-  // Teeth Aligners (10)
-  ['Fredna Clear Aligner 0.75mm PETG Sheet (Pack/20)', 'Teeth Aligners', 'Fredna Align', '39206190', 18, 'PACK', 2400, 3600, 4200, 25, 68, true, true],
-  ['Fredna Multi-Layer TPU Aligner Foil 0.8mm (Pack/20)', 'Teeth Aligners', 'Fredna Align', '39206190', 18, 'PACK', 3200, 4800, 5600, 20, 44, true, true],
-  ['Clear Aligner Full-Arch Treatment Kit (Stage 1-14)', 'Teeth Aligners', 'Fredna Align', '90211000', 12, 'KIT', 14500, 22500, 28000, 5, 16, true, true],
-  ['Clear Aligner Lite Arch Kit (Stage 1-7)', 'Teeth Aligners', 'Fredna Align', '90211000', 12, 'KIT', 8500, 13500, 16500, 8, 22, true, true],
-  ['Ortho Retainer Thermoforming Hard Sheet 1.0mm', 'Teeth Aligners', 'Scheu Demo', '39206190', 18, 'PACK', 1900, 2900, 3400, 20, 35, true, true],
-  ['Night Guard Dual-Laminate Splint Sheet (Pack/10)', 'Teeth Aligners', 'Fredna Align', '39206190', 18, 'PACK', 1750, 2650, 3200, 15, 10, true, true],
-  ['Aligner Chewies & Seating Sticks (Box/50)', 'Teeth Aligners', 'Fredna Align', '90184900', 12, 'BOX', 650, 1050, 1300, 25, 72, true, false],
-  ['Aligner Retrieval Hook & Case Patient Pack (25s)', 'Teeth Aligners', 'Fredna Align', '90184900', 12, 'BOX', 1200, 1850, 2250, 20, 55, false, false],
-  ['IPR Interproximal Reduction Strip Kit', 'Teeth Aligners', 'Dentsply Sirona', '90184900', 12, 'KIT', 2800, 4250, 4950, 12, 18, true, false],
-  ['Aligner Attachment Composite Template Resin', 'Teeth Aligners', '3M ESPE', '30064000', 12, 'TUBE', 1450, 2200, 2600, 15, 11, true, true],
+  // Surgical Kits (7)
+  ['Convinient Kit', 'Surgical Kits', 'Fredna Surgical', '90184900', 12, 'KIT', 14500, 21500, 25000, 6, 5, true, false],
+  ['Convinient Kit -BHM', 'Surgical Kits', 'Fredna Surgical', '90184900', 12, 'KIT', 15200, 22500, 26500, 8, 49, true, false],
+  ['Convinient Mini Kit', 'Surgical Kits', 'Fredna Surgical', '90184900', 12, 'KIT', 9200, 13800, 16200, 10, 18, true, false],
+  ['Surgical Guide Kit', 'Surgical Kits', 'Fredna Surgical', '90184900', 12, 'KIT', 16800, 24800, 29000, 5, 1, true, false],
+  ['Surgical Guide Kit - GSK', 'Surgical Kits', 'Fredna Surgical', '90184900', 12, 'KIT', 17500, 25800, 30000, 6, 25, true, false],
+  ['Surgical Kit', 'Surgical Kits', 'Fredna Surgical', '90184900', 12, 'KIT', 19500, 28500, 33000, 6, 5, true, false],
+  ['Surgical Kit - BHS', 'Surgical Kits', 'Fredna Surgical', '90184900', 12, 'KIT', 20800, 29800, 34500, 8, 50, true, false],
 
-  // Zirconia Products (11)
-  ['Multilayer Translucent Zirconia Disc 98x14mm A1', 'Zirconia Products', 'Ivoclar Vivadent', '69091990', 18, 'PCS', 6800, 9800, 11500, 12, 28, true, false],
-  ['Multilayer Translucent Zirconia Disc 98x16mm A2', 'Zirconia Products', 'Ivoclar Vivadent', '69091990', 18, 'PCS', 7200, 10400, 12200, 12, 34, true, false],
-  ['High-Strength HT Zirconia Milling Blank 98x18mm', 'Zirconia Products', 'Aidite Demo', '69091990', 18, 'PCS', 5100, 7600, 9000, 15, 42, true, false],
-  ['Ultra-Translucent Anterior Zirconia Disc 98x14mm BL2', 'Zirconia Products', 'Aidite Demo', '69091990', 18, 'PCS', 7400, 10900, 12800, 10, 19, true, false],
-  ['Pre-Shaded Zirconia CAD Block C14 A2 (Pack/5)', 'Zirconia Products', 'Dentsply Sirona', '69091990', 18, 'PACK', 8900, 12800, 14900, 8, 14, true, false],
-  ['Zirconia Coloration Liquid Set (16 Vita Shades)', 'Zirconia Products', 'Ivoclar Vivadent', '38220090', 12, 'SET', 6200, 8900, 10500, 8, 6, true, true],
-  ['Zirconia Diamond Polishing Kit (Lab HP)', 'Zirconia Products', 'Shofu', '90184900', 12, 'KIT', 2900, 4350, 5100, 12, 24, false, false],
-  ['Full-Arch All-on-4 Zirconia Bridge Blank 98x22mm', 'Zirconia Products', 'Fredna Lab Series', '69091990', 18, 'PCS', 8500, 12500, 14500, 8, 17, true, false],
-  ['Zirconia Bonding Primer 5ml Bottle', 'Zirconia Products', 'GC Dental', '30064000', 12, 'ML', 1950, 2950, 3450, 15, 9, true, true],
-  ['Sintering Beads Yttria-Stabilized Zirconia 200gm', 'Zirconia Products', 'Ivoclar Vivadent', '69091990', 18, 'GM', 3100, 4600, 5400, 10, 21, false, false],
-  ['Pre-Sintered Zirconia Implant Abutment Blank', 'Zirconia Products', 'Straumann', '90212900', 12, 'PCS', 3600, 5400, 6300, 10, 15, true, false],
+  // Bone Grafts (5)
+  ['FREOSSI GRANULE (BONE VOID FILLER) 0.25 Gm', 'Bone Grafts', 'Freossi Biomaterials', '30064000', 12, 'PCS', 1450, 2250, 2700, 30, 332, true, true],
+  ['FREOSSI GRANULES 0.25 Gm (0.25 mm -1.00 mm)', 'Bone Grafts', 'Freossi Biomaterials', '30064000', 12, 'PCS', 1550, 2380, 2850, 25, 46, true, true],
+  ['FREOSSI GRANULES 0.25 Gm (1.00 mm -2.00 mm)', 'Bone Grafts', 'Freossi Biomaterials', '30064000', 12, 'PCS', 1550, 2380, 2850, 25, 184, true, true],
+  ['FREOSSI GRANULES 0.50 Gm (0.25 mm - 1.00 mm)', 'Bone Grafts', 'Freossi Biomaterials', '30064000', 12, 'PCS', 2450, 3650, 4300, 20, 75, true, true],
+  ['FREOSSI GRANULES 0.50 Gm (1.00 mm -2.00 mm)', 'Bone Grafts', 'Freossi Biomaterials', '30064000', 12, 'PCS', 2450, 3650, 4300, 25, 23, true, true],
 
-  // Ceramic Products (10)
-  ['IPS e.max Press Lithium Disilicate Ingots MT A2 (5s)', 'Ceramic Products', 'Ivoclar Vivadent', '30064000', 12, 'BOX', 7800, 11200, 13000, 10, 22, true, false],
-  ['IPS e.max CAD Glass-Ceramic Block C14 HT A1 (5s)', 'Ceramic Products', 'Ivoclar Vivadent', '30064000', 12, 'BOX', 9400, 13400, 15500, 10, 18, true, false],
-  ['Porcelain Dentin Powder Shade A2 20gm', 'Ceramic Products', 'Shofu', '30064000', 12, 'GM', 1850, 2750, 3200, 15, 31, true, true],
-  ['Porcelain Enamel Translucent Powder E2 20gm', 'Ceramic Products', 'Shofu', '30064000', 12, 'GM', 1900, 2850, 3300, 15, 25, true, true],
-  ['Ceramic Glaze & Stain Paste Kit (12 Shades)', 'Ceramic Products', 'Ivoclar Vivadent', '30064000', 12, 'KIT', 8200, 11800, 13800, 6, 9, true, true],
-  ['Feldspathic Porcelain Veneer Milling Block (5s)', 'Ceramic Products', 'Vita Demo', '30064000', 12, 'BOX', 6900, 9950, 11600, 8, 13, true, false],
-  ['Hydrofluoric Acid Porcelain Etchant Gel 9.5%', 'Ceramic Products', 'Coltene', '30064000', 12, 'TUBE', 780, 1250, 1500, 20, 14, true, true],
-  ['Silane Coupling Agent Ceramic Bond 5ml', 'Ceramic Products', '3M ESPE', '30064000', 12, 'ML', 1450, 2200, 2600, 18, 29, true, true],
-  ['Phosphate Bonded Ceramic Investment Powder 2kg', 'Ceramic Products', 'Ivoclar Vivadent', '34070010', 18, 'PACK', 2400, 3550, 4200, 12, 27, true, true],
-  ['Ceramic Veneer Cementation Try-In Paste Kit', 'Ceramic Products', '3M ESPE', '30064000', 12, 'KIT', 5600, 8100, 9500, 6, 7, true, true],
-
-  // Dental Implants (11)
-  ['Titanium Bone Level Tapered Implant 4.1x10mm', 'Dental Implants', 'Straumann', '90212900', 5, 'PCS', 9800, 14500, 17500, 15, 32, true, true],
-  ['Titanium Bone Level Tapered Implant 3.3x12mm', 'Dental Implants', 'Straumann', '90212900', 5, 'PCS', 9800, 14500, 17500, 15, 24, true, true],
-  ['Conical Connection Internal Hex Implant 4.3x11.5mm', 'Dental Implants', 'Nobel Biocare', '90212900', 5, 'PCS', 10500, 15600, 18500, 12, 19, true, true],
-  ['Astra Tech EV OsseoSpeed Implant 4.2x11mm', 'Dental Implants', 'Dentsply Sirona', '90212900', 5, 'PCS', 8900, 13200, 15800, 12, 27, true, true],
-  ['Fredna Economy SLA Surface Implant 3.75x10mm', 'Dental Implants', 'Fredna Implant', '90212900', 5, 'PCS', 3400, 5600, 6800, 25, 65, true, true],
-  ['Multi-Unit Angled Abutment 30 Degree Ti', 'Dental Implants', 'Straumann', '90212900', 5, 'PCS', 4200, 6400, 7600, 10, 18, true, false],
-  ['Closed Tray Implant Impression Coping', 'Dental Implants', 'Nobel Biocare', '90184900', 12, 'PCS', 1450, 2250, 2700, 20, 44, true, false],
-  ['Lab Titanium Implant Analog (Pack/5)', 'Dental Implants', 'Fredna Implant', '90184900', 12, 'PACK', 1800, 2800, 3400, 15, 36, false, false],
-  ['Implant Surgical Cassette & Torque Ratchet Kit', 'Dental Implants', 'Fredna Implant', '90184900', 12, 'KIT', 24000, 34500, 41000, 3, 5, true, false],
-  ['Synthetic Bone Graft Particulate 0.5cc', 'Dental Implants', 'Dentsply Sirona', '30064000', 12, 'PCS', 3200, 4850, 5800, 15, 11, true, true],
-  ['Resorbable Collagen GTR Membrane 15x20mm', 'Dental Implants', 'Straumann', '30064000', 12, 'PCS', 4100, 6200, 7400, 10, 9, true, true],
-
-  // Dental Consumables (12)
-  ['Filtek Z350 XT Universal Composite Syringe A2 4g', 'Dental Consumables', '3M ESPE', '30064000', 12, 'TUBE', 1650, 2450, 2850, 35, 78, true, true],
-  ['Filtek Z350 XT Universal Composite Syringe A3 4g', 'Dental Consumables', '3M ESPE', '30064000', 12, 'TUBE', 1650, 2450, 2850, 30, 54, true, true],
-  ['Single Bond Universal Adhesive 5ml Bottle', 'Dental Consumables', '3M ESPE', '30064000', 12, 'ML', 2350, 3450, 3990, 25, 42, true, true],
-  ['Fuji IX GP Glass Ionomer Restorative Pack', 'Dental Consumables', 'GC Dental', '30064000', 12, 'PACK', 2100, 3150, 3650, 25, 62, true, true],
-  ['Fuji I Luting Glass Ionomer Cement 35g+20ml', 'Dental Consumables', 'GC Dental', '30064000', 12, 'BOX', 1550, 2350, 2750, 25, 39, true, true],
-  ['Septanest 4% Articaine Cartridges (Box/50)', 'Dental Consumables', 'Septodont', '30049099', 12, 'BOX', 1850, 2650, 3100, 40, 24, true, true],
-  ['Lignospan Special 2% Lidocaine Cartridges (50s)', 'Dental Consumables', 'Septodont', '30049099', 12, 'BOX', 1450, 2150, 2500, 40, 88, true, true],
-  ['Speedex Polyvinyl Siloxane Putty + Light Body Kit', 'Dental Consumables', 'Coltene', '34070010', 18, 'KIT', 2250, 3350, 3900, 20, 46, true, true],
-  ['Alginate Chromatic Impression Powder 450g', 'Dental Consumables', 'GC Dental', '34070010', 18, 'PACK', 420, 680, 820, 50, 115, true, true],
-  ['Sodium Hypochlorite 5.25% Endo Irrigant 500ml', 'Dental Consumables', 'Septodont', '30049099', 12, 'ML', 240, 390, 480, 40, 18, true, true],
-  ['37% Phosphoric Acid Etchant Syringe (Pack/4)', 'Dental Consumables', 'Coltene', '30064000', 12, 'PACK', 520, 850, 1050, 35, 67, true, true],
-  ['ProTaper Gold Rotary NiTi Files Assorted (6s)', 'Dental Consumables', 'Dentsply Sirona', '90184900', 12, 'PACK', 2400, 3550, 4150, 30, 51, true, false],
-
-  // Dental Accessories (10)
-  ['Mani Diamond FG Air-Rotor Burs Assorted (Pack/10)', 'Dental Accessories', 'Mani', '90184900', 12, 'PACK', 750, 1180, 1400, 40, 94, false, false],
-  ['LED Wireless Curing Light 1600mW/cm2', 'Dental Accessories', 'Woodpecker Demo', '90184900', 12, 'PCS', 4200, 6500, 7800, 8, 15, true, false],
-  ['NSK Style Push-Button High Speed Handpiece', 'Dental Accessories', 'Fredna Equip', '90184900', 12, 'PCS', 3600, 5400, 6400, 10, 21, true, false],
-  ['Autoclave Sterilization Pouches 90x260mm (200s)', 'Dental Accessories', 'Fredna Care', '48194000', 18, 'BOX', 380, 620, 750, 50, 140, false, true],
-  ['Powder-Free Nitrile Dental Gloves Medium (100s)', 'Dental Accessories', 'Fredna Care', '40151900', 12, 'BOX', 320, 520, 650, 80, 210, true, true],
-  ['Dental Micro-Applicator Brush Tips (Box/400)', 'Dental Accessories', 'Coltene', '90184900', 12, 'BOX', 290, 480, 580, 45, 86, false, false],
-  ['Saliva Ejector Disposable Tips Clear (Pack/100)', 'Dental Accessories', 'Fredna Care', '90184900', 12, 'PACK', 140, 240, 300, 60, 165, false, false],
-  ['Dental Bib Waterproof 3-Ply Blue (Pack/125)', 'Dental Accessories', 'Fredna Care', '48189000', 12, 'PACK', 280, 460, 550, 50, 112, false, false],
-  ['Endo Gauge Ruler & Clean Stand Autoclavable', 'Dental Accessories', 'Dentsply Sirona', '90184900', 12, 'PCS', 620, 980, 1200, 15, 29, false, false],
-  ['Vita Classical 16-Shade Dental Guide', 'Dental Accessories', 'Vita Demo', '90184900', 12, 'PCS', 3900, 5800, 6800, 6, 4, false, false],
+  // Oral Care & Gels (8)
+  ['Frecaine Gel', 'Oral Care & Gels', 'Fredna Care', '30049099', 12, 'TUBE', 190, 320, 390, 30, 187, true, true],
+  ['FRIM CLEANER (50ML)', 'Oral Care & Gels', 'Fredna Care', '34029099', 18, 'PCS', 140, 240, 295, 25, 108, true, true],
+  ['PLAQFRE (MENTHOL)', 'Oral Care & Gels', 'Plaqfre Oral Care', '33069000', 18, 'PCS', 110, 185, 230, 25, 20, true, true],
+  ['PLAQFRE (MENTHOL) 50 ML', 'Oral Care & Gels', 'Plaqfre Oral Care', '33069000', 18, 'PCS', 75, 130, 165, 100, 1923, true, true],
+  ['PLAQFRE (ORAL CARE)', 'Oral Care & Gels', 'Plaqfre Oral Care', '33069000', 18, 'PCS', 110, 185, 230, 25, 38, true, true],
+  ['PLAQFRE (ORAL CARE) 50 ML', 'Oral Care & Gels', 'Plaqfre Oral Care', '33069000', 18, 'PCS', 75, 130, 165, 100, 1870, true, true],
+  ['PLAQFRE (Peppermint)', 'Oral Care & Gels', 'Plaqfre Oral Care', '33069000', 18, 'PCS', 110, 185, 230, 25, 35, true, true],
+  ['PLAQFRE (PEPPERMINT) 50 ML', 'Oral Care & Gels', 'Plaqfre Oral Care', '33069000', 18, 'PCS', 75, 130, 165, 100, 1917, true, true],
 ]
 
 export const INITIAL_PRODUCTS: Product[] = PRODUCT_SEEDS.map((tuple, idx) => {
@@ -814,14 +766,11 @@ export const INITIAL_PRODUCTS: Product[] = PRODUCT_SEEDS.map((tuple, idx) => {
   ] = tuple
 
   const catPrefix: Record<ProductCategory, string> = {
-    'Dental Crowns': 'CRW',
-    'Dental Caps': 'CAP',
-    'Teeth Aligners': 'ALN',
-    'Zirconia Products': 'ZIR',
-    'Ceramic Products': 'CER',
     'Dental Implants': 'IMP',
-    'Dental Consumables': 'CON',
-    'Dental Accessories': 'ACC',
+    'Abutments & Prosthetics': 'ABT',
+    'Surgical Kits': 'KIT',
+    'Bone Grafts': 'GRF',
+    'Oral Care & Gels': 'ORL',
   }
 
   return {
@@ -838,7 +787,7 @@ export const INITIAL_PRODUCTS: Product[] = PRODUCT_SEEDS.map((tuple, idx) => {
     mrp,
     minStockLevel,
     currentStock,
-    reservedStock: idx % 7 === 0 ? Math.min(4, Math.floor(currentStock * 0.1)) : 0,
+    reservedStock: 0,
     batchTrackingEnabled,
     expiryTrackingEnabled,
     status: 'Active',
@@ -940,32 +889,49 @@ export function buildSeedState(): ERPState {
     'Draft',
   ]
 
+  const buildDemoLineItems = (
+    seedOffset: number,
+    count: number,
+    idPrefix: string,
+    partyStateCode: string
+  ): LineItemBase[] => {
+    const result: LineItemBase[] = []
+    const usedIds = new Set<string>()
+    for (let j = 0; j < count; j++) {
+      let idx = (seedOffset + j * 3) % products.length
+      while (usedIds.has(products[idx].id)) {
+        idx = (idx + 1) % products.length
+      }
+      const prod = products[idx]
+      usedIds.add(prod.id)
+      const maxReasonableQty = Math.max(1, Math.min(8, Math.floor(prod.currentStock / 4) || 1))
+      const qty = Math.min(maxReasonableQty, 1 + ((seedOffset + j) % 5))
+      const batch = batches.find((b) => b.productId === prod.id && b.qtyAvailable > 0 && b.expiryDate > BASE_TODAY)
+      result.push(
+        calculateLineItem(
+          {
+            id: `${idPrefix}-${j}`,
+            product: prod,
+            qty,
+            discountPercent: (seedOffset + j) % 4 === 0 ? 5 : 0,
+            batchId: batch?.id,
+            batchNumber: batch?.batchNumber,
+          },
+          INITIAL_COMPANY_SETTINGS.stateCode,
+          partyStateCode
+        )
+      )
+    }
+    return result
+  }
+
   for (let i = 0; i < 50; i++) {
     const cust = customers[i % customers.length]
     const orderDate = addDaysISO(BASE_TODAY, -Math.floor((49 - i) * 1.8))
     const status = i >= 46 ? 'Draft' : i >= 43 ? 'Confirmed' : i >= 40 ? 'Processing' : i >= 37 ? 'Dispatched' : statusesForOrders[i % 4]
 
-    const itemCount = 2 + (i % 3)
-    const items: LineItemBase[] = []
-    for (let j = 0; j < itemCount; j++) {
-      const prod = products[(i * 3 + j * 7) % products.length]
-      const qty = 2 + ((i + j) % 6)
-      const batch = batches.find((b) => b.productId === prod.id && b.qtyAvailable > 0 && b.expiryDate > BASE_TODAY)
-      items.push(
-        calculateLineItem(
-          {
-            id: `SOI-${i}-${j}`,
-            product: prod,
-            qty,
-            discountPercent: (i + j) % 4 === 0 ? 5 : 0,
-            batchId: batch?.id,
-            batchNumber: batch?.batchNumber,
-          },
-          INITIAL_COMPANY_SETTINGS.stateCode,
-          cust.stateCode
-        )
-      )
-    }
+    const itemCount = 10 + (i % 3)
+    const items = buildDemoLineItems(i * 5, itemCount, `SOI-${i}`, cust.stateCode)
 
     const totals = calculateDocumentTotals(items)
     const orderNumber = `SO-26-${1001 + i}`
@@ -1046,20 +1012,12 @@ export function buildSeedState(): ERPState {
     extraIdx++
     const invoiceDate = addDaysISO(BASE_TODAY, dayOffset)
     const dueDate = addDaysISO(invoiceDate, cust.creditDays)
-    const prodA = products[(salesInvoices.length * 5) % products.length]
-    const prodB = products[(salesInvoices.length * 5 + 11) % products.length]
-    const items = [
-      calculateLineItem(
-        { id: `EX-${salesInvoices.length}-1`, product: prodA, qty: 3 + (salesInvoices.length % 4), discountPercent: 5 },
-        INITIAL_COMPANY_SETTINGS.stateCode,
-        cust.stateCode
-      ),
-      calculateLineItem(
-        { id: `EX-${salesInvoices.length}-2`, product: prodB, qty: 2 + (salesInvoices.length % 3), discountPercent: 0 },
-        INITIAL_COMPANY_SETTINGS.stateCode,
-        cust.stateCode
-      ),
-    ]
+    const items = buildDemoLineItems(
+      salesInvoices.length * 7,
+      10 + (salesInvoices.length % 3),
+      `EX-${salesInvoices.length}`,
+      cust.stateCode
+    )
     const totals = calculateDocumentTotals(items)
     const invIdx = salesInvoices.length
     const isPaid = invIdx % 3 === 0
@@ -1133,7 +1091,7 @@ export function buildSeedState(): ERPState {
         allocations: [],
         unallocatedAmount: amt,
         transactionRef: `UPI${884100 + r * 19}`,
-        remarks: 'On-account advance receipt for upcoming crown & aligner supply',
+        remarks: 'On-account advance receipt for upcoming implant & prosthetic supply',
       })
     }
   }
@@ -1438,7 +1396,7 @@ export function buildSeedState(): ERPState {
       toWarehouseId: 'WH-NGP',
       quantity: 10,
       status: 'Completed',
-      remarks: 'Aligner foil stock allocation for Nagpur hub',
+      remarks: 'Prosthetic & abutment stock allocation for Nagpur hub',
     },
   ]
 
@@ -1566,8 +1524,8 @@ export function buildSeedState(): ERPState {
     },
     {
       id: 'NOTIF-2',
-      title: 'Low Stock Alert on 10 Dental SKUs',
-      message: 'Pediatric Anterior Crowns, Vita Shade Guide & Septanest Cartridges are below reorder level.',
+      title: 'Low Stock Alert on FDS Dental SKUs',
+      message: 'Surgical Guide Kit (1), Convinient Kit (5), Surgical Kit (5) & Multi Abutment Outer Screw (12) are below reorder level.',
       severity: 'danger',
       timestamp: '35 mins ago',
       read: false,
@@ -1585,7 +1543,7 @@ export function buildSeedState(): ERPState {
     {
       id: 'NOTIF-4',
       title: 'Demo Environment Ready',
-      message: 'Loaded 85 products, 50 orders, 60 invoices & 40 receipts in local demo store.',
+      message: 'Loaded 43 FDS products (13,257 units), 50 orders, 60 invoices & 40 receipts in local demo store.',
       severity: 'success',
       timestamp: 'Today',
       read: true,

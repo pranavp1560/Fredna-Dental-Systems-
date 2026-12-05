@@ -37,7 +37,7 @@ import {
 } from '@/lib/erp-engine'
 import { addDaysISO, toISODate } from '@/lib/formatters'
 
-const STORAGE_KEY = 'fredna_dental_erp_demo_v1'
+const STORAGE_KEY = 'fredna_dental_erp_demo_v2'
 
 export interface ToastMessage {
   id: string

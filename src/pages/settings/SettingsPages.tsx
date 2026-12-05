@@ -57,7 +57,7 @@ export function CompanyProfilePage() {
           <DialogHeader>
             <DialogTitle>Reset Demo Data?</DialogTitle>
             <DialogDescription>
-              This will restore all 85 products, 50 orders, 60 invoices, 40 receipts, batches, and ledgers back to the clean initial presentation state.
+              This will restore all 43 FDS products (13,257 units), 50 orders, 60 invoices, 40 receipts, batches, and ledgers back to the clean initial presentation state.
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2">

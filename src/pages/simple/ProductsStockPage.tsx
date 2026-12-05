@@ -14,14 +14,11 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 const CATEGORIES: ProductCategory[] = [
-  'Dental Crowns',
-  'Dental Caps',
-  'Teeth Aligners',
-  'Zirconia Products',
-  'Ceramic Products',
   'Dental Implants',
-  'Dental Consumables',
-  'Dental Accessories',
+  'Abutments & Prosthetics',
+  'Surgical Kits',
+  'Bone Grafts',
+  'Oral Care & Gels',
 ]
 
 const UOMS: UnitOfMeasurement[] = ['PCS', 'BOX', 'SET', 'KIT', 'PACK', 'ML', 'GM', 'TUBE']
@@ -40,8 +37,8 @@ export function ProductsStockPage() {
   const [form, setForm] = useState<Omit<Product, 'id'>>({
     sku: '',
     name: '',
-    category: 'Dental Crowns',
-    brand: 'Fredna Lab Series',
+    category: 'Dental Implants',
+    brand: 'Fredna Implant',
     hsnCode: '90212900',
     gstRate: 12,
     uom: 'PCS',
@@ -138,8 +135,8 @@ export function ProductsStockPage() {
     setForm({
       sku: `FDS-NEW-${state.products.length + 101}`,
       name: '',
-      category: 'Dental Crowns',
-      brand: 'Fredna Lab Series',
+      category: 'Dental Implants',
+      brand: 'Fredna Implant',
       hsnCode: '90212900',
       gstRate: 12,
       uom: 'PCS',

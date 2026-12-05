@@ -106,7 +106,7 @@ export function BalanceSheetPage() {
                   <td className="p-3 text-right tabular-nums">{formatINR(bs.assets.fixedAssets)}</td>
                 </tr>
                 <tr>
-                  <td className="p-3 font-medium">Closing Stock-in-Hand (85 Dental SKUs)</td>
+                  <td className="p-3 font-medium">Closing Stock-in-Hand ({state.products.length} FDS SKUs)</td>
                   <td className="p-3 text-right tabular-nums">{formatINR(bs.assets.inventory)}</td>
                 </tr>
                 <tr>

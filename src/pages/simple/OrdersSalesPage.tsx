@@ -279,28 +279,33 @@ export function OrdersSalesPage() {
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-3 text-xs">
-                <table className="w-full border rounded text-xs">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      <th className="p-2 text-left">Product</th>
-                      <th className="p-2 text-right">Qty</th>
-                      <th className="p-2 text-right">Rate</th>
-                      <th className="p-2 text-right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {selectedOrder.items.map((it) => (
-                      <tr key={it.id}>
-                        <td className="p-2">{it.productName}</td>
-                        <td className="p-2 text-right">{it.qty} {it.uom}</td>
-                        <td className="p-2 text-right">{formatINR(it.rate)}</td>
-                        <td className="p-2 text-right font-semibold">{formatINR(it.totalAmount)}</td>
+                <div className="max-h-[45vh] overflow-y-auto rounded border">
+                  <table className="w-full text-xs">
+                    <thead className="sticky top-0 bg-slate-50 border-b">
+                      <tr>
+                        <th className="p-2 text-center w-8">#</th>
+                        <th className="p-2 text-left">Product</th>
+                        <th className="p-2 text-right">Qty</th>
+                        <th className="p-2 text-right">Rate</th>
+                        <th className="p-2 text-right">Total</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y">
+                      {selectedOrder.items.map((it, idx) => (
+                        <tr key={it.id}>
+                          <td className="p-2 text-center text-slate-500">{idx + 1}</td>
+                          <td className="p-2">{it.productName}</td>
+                          <td className="p-2 text-right">{it.qty} {it.uom}</td>
+                          <td className="p-2 text-right">{formatINR(it.rate)}</td>
+                          <td className="p-2 text-right font-semibold">{formatINR(it.totalAmount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
                 <div className="flex items-center justify-between rounded bg-slate-50 p-3">
                   <div>
+                    <span className="text-slate-600 mr-2">{selectedOrder.items.length} Items •</span>
                     Grand Total: <strong className="text-base text-navy-900">{formatINR(selectedOrder.grandTotal)}</strong>
                   </div>
                   {!selectedOrder.invoiceId && selectedOrder.status !== 'Cancelled' && (

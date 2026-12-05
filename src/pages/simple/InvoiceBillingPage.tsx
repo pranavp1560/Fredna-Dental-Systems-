@@ -169,6 +169,13 @@ export function InvoiceBillingPage() {
       },
     },
     {
+      key: 'items',
+      header: 'Items',
+      align: 'center',
+      sortValue: (i) => i.items.length,
+      render: (i) => <span className="text-xs font-medium text-slate-700">{i.items.length} SKUs</span>,
+    },
+    {
       key: 'gst',
       header: 'GST',
       align: 'right',
@@ -312,12 +319,12 @@ export function InvoiceBillingPage() {
 
       {/* A4 Invoice Preview, Print & PDF Modal */}
       <Dialog open={Boolean(liveViewing)} onOpenChange={(o) => !o && setViewingInvoice(null)}>
-        <DialogContent className="max-w-4xl bg-slate-100">
+        <DialogContent className="max-w-5xl bg-slate-100">
           {liveViewing && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white p-3">
                 <div className="text-xs">
-                  <strong className="text-navy-900">{liveViewing.invoiceNumber}</strong> • Status:{' '}
+                  <strong className="text-navy-900">{liveViewing.invoiceNumber}</strong> • {liveViewing.items.length} Items • A4 Print Layout • Status:{' '}
                   <StatusBadge status={normalizedStatus(liveViewing)} />
                 </div>
                 <div className="flex flex-wrap gap-2">

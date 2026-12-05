@@ -14,14 +14,11 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 const CATEGORIES: ProductCategory[] = [
-  'Dental Crowns',
-  'Dental Caps',
-  'Teeth Aligners',
-  'Zirconia Products',
-  'Ceramic Products',
   'Dental Implants',
-  'Dental Consumables',
-  'Dental Accessories',
+  'Abutments & Prosthetics',
+  'Surgical Kits',
+  'Bone Grafts',
+  'Oral Care & Gels',
 ]
 
 const UOMS: UnitOfMeasurement[] = ['PCS', 'BOX', 'SET', 'KIT', 'PACK', 'ML', 'GM', 'TUBE']
@@ -40,8 +37,8 @@ export function ProductsPage() {
   const [form, setForm] = useState<Omit<Product, 'id'>>({
     sku: '',
     name: '',
-    category: 'Dental Crowns',
-    brand: 'Fredna Lab Series',
+    category: 'Dental Implants',
+    brand: 'Fredna Implant',
     hsnCode: '90212900',
     gstRate: 12,
     uom: 'PCS',
@@ -78,8 +75,8 @@ export function ProductsPage() {
     setForm({
       sku: `FDS-NEW-${state.products.length + 101}`,
       name: '',
-      category: 'Dental Crowns',
-      brand: 'Fredna Lab Series',
+      category: 'Dental Implants',
+      brand: 'Fredna Implant',
       hsnCode: '90212900',
       gstRate: 12,
       uom: 'PCS',
@@ -153,7 +150,7 @@ export function ProductsPage() {
           name: String(r['Product Name'] || r['name']),
           category: (CATEGORIES.includes(String(r['Category']) as ProductCategory)
             ? String(r['Category'])
-            : 'Dental Consumables') as ProductCategory,
+            : 'Dental Implants') as ProductCategory,
           brand: String(r['Brand'] || 'Fredna Lab Series'),
           hsnCode: String(r['HSN Code'] || '90212900'),
           gstRate: (Number(r['GST %']) || 12) as GSTRate,
@@ -260,7 +257,7 @@ export function ProductsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Product Master"
-        subtitle={`${state.products.length} dental SKUs across crowns, caps, aligners, zirconia, implants & consumables`}
+        subtitle={`${state.products.length} FDS dental SKUs across implants, abutments, surgical kits, bone grafts & oral care`}
         actions={
           <>
             <input

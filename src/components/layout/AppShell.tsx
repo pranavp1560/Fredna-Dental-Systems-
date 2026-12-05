@@ -161,7 +161,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   )
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="flex min-h-screen bg-slate-50 print:block print:min-h-0 print:bg-white">
       {/* Desktop Sidebar */}
       <aside className="hidden w-60 shrink-0 lg:block no-print">
         <div className="fixed inset-y-0 left-0 z-30 w-60">
@@ -315,7 +315,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <DialogHeader>
             <DialogTitle>Reset Demo Data?</DialogTitle>
             <DialogDescription>
-              Restores all 85 products, orders, invoices, customer payments, batches, and accounting reports to their initial demo values.
+              Restores all 43 FDS products (13,257 units), orders, invoices, customer payments, batches, and accounting reports to their initial demo values.
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2">

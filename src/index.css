@@ -57,12 +57,17 @@
 /* Print Styles — Hide app chrome, print exact A4 or Thermal invoice/report */
 @media print {
   @page {
-    size: A4;
+    size: A4 portrait;
     margin: 10mm;
   }
+  html,
   body {
+    width: 210mm;
+    min-height: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
   .no-print {
     display: none !important;
@@ -77,6 +82,18 @@
     padding: 0 !important;
     box-shadow: none !important;
     border: none !important;
+    border-radius: 0 !important;
+  }
+  .print-container thead {
+    display: table-header-group;
+  }
+  .print-container tfoot {
+    display: table-footer-group;
+  }
+  .print-container tr,
+  .avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
   .thermal-print-container {
     width: 80mm !important;

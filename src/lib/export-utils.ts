@@ -89,7 +89,7 @@ export function downloadInvoicePDF(
   const isInterState = invoice.igstTotal > 0
 
   autoTable(doc, {
-    startY: 72,
+    startY: 70,
     head: [
       isInterState
         ? ['#', 'Product / SKU', 'HSN', 'Qty', 'Rate', 'Disc%', 'Taxable', 'IGST', 'Total']
@@ -98,7 +98,7 @@ export function downloadInvoicePDF(
     body: invoice.items.map((it, idx) => {
       const base = [
         idx + 1,
-        `${it.productName}\n(${it.sku}${it.batchNumber ? ` | Batch: ${it.batchNumber}` : ''})`,
+        `${it.productName} (${it.sku}${it.batchNumber ? ` | ${it.batchNumber}` : ''})`,
         it.hsnCode,
         `${it.qty} ${it.uom}`,
         it.rate.toFixed(2),
@@ -110,13 +110,18 @@ export function downloadInvoicePDF(
       }
       return [...base, it.cgstAmount.toFixed(2), it.sgstAmount.toFixed(2), it.totalAmount.toFixed(2)]
     }),
-    styles: { fontSize: 7.5, cellPadding: 2.2 },
+    styles: { fontSize: 7.2, cellPadding: 1.6 },
     headStyles: { fillColor: [15, 27, 56], textColor: 255, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [248, 250, 252] },
     margin: { left: 14, right: 14 },
   })
 
-  const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6
+  let finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5
+  const pageHeight = doc.internal.pageSize.getHeight()
+  if (finalY + 62 > pageHeight - 10) {
+    doc.addPage()
+    finalY = 16
+  }
 
   // Summary block
   doc.setFont('helvetica', 'bold')
@@ -127,11 +132,11 @@ export function downloadInvoicePDF(
   doc.text(words, 14, finalY + 5)
 
   doc.setFont('helvetica', 'bold')
-  doc.text('Bank Details (Placeholder):', 14, finalY + 18)
+  doc.text('Bank Details (Placeholder):', 14, finalY + 17)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8)
-  doc.text(`${company.bankName} | A/C: ${company.bankAccountNo}`, 14, finalY + 23)
-  doc.text(`IFSC: ${company.ifscCode} | Branch: ${company.bankBranch}`, 14, finalY + 27.5)
+  doc.text(`${company.bankName} | A/C: ${company.bankAccountNo}`, 14, finalY + 21.5)
+  doc.text(`IFSC: ${company.ifscCode} | Branch: ${company.bankBranch}`, 14, finalY + 26)
 
   // Right Totals Box
   const tx = 132
@@ -151,14 +156,14 @@ export function downloadInvoicePDF(
   ]
 
   rows.forEach(([label, val, bold], idx) => {
-    const y = finalY + idx * 5.5
+    const y = finalY + idx * 5
     doc.setFont('helvetica', bold ? 'bold' : 'normal')
     doc.text(label, tx, y)
     doc.text(val, pageWidth - 14, y, { align: 'right' })
   })
 
   // Terms & Signature
-  const sigY = Math.max(finalY + 42, 250)
+  const sigY = Math.min(Math.max(finalY + 38, 248), pageHeight - 28)
   doc.setFontSize(7.5)
   doc.setFont('helvetica', 'bold')
   doc.text('Terms & Conditions:', 14, sigY)

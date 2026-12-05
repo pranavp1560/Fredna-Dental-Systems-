@@ -1,12 +1,9 @@
 export type ProductCategory =
-  | 'Dental Crowns'
-  | 'Dental Caps'
-  | 'Teeth Aligners'
-  | 'Zirconia Products'
-  | 'Ceramic Products'
   | 'Dental Implants'
-  | 'Dental Consumables'
-  | 'Dental Accessories'
+  | 'Abutments & Prosthetics'
+  | 'Surgical Kits'
+  | 'Bone Grafts'
+  | 'Oral Care & Gels'
 
 export type GSTRate = 0 | 5 | 12 | 18 | 28
 
