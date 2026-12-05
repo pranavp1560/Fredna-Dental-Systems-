@@ -4,6 +4,7 @@ import {
   BarChart3,
   Bell,
   Boxes,
+  FileCode2,
   FileText,
   LayoutDashboard,
   Menu,
@@ -27,6 +28,7 @@ const NAV_ITEMS = [
   { label: 'Invoice & Billing', path: '/invoices', icon: FileText },
   { label: 'Customers & Payments', path: '/customers', icon: Users },
   { label: 'Reports', path: '/reports', icon: BarChart3 },
+  { label: 'Tally Report', path: '/tally-report', icon: FileCode2 },
 ]
 
 export function AppShell({ children }: { children: React.ReactNode }) {

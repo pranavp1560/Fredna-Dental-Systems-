@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Download, FileSpreadsheet, Printer } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Download, FileCode2, FileSpreadsheet, Printer } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { useERP } from '@/store/ERPContext'
 import {
@@ -453,9 +454,16 @@ export function SimpleReportsPage() {
                   Exports Tally Day Book, GST Sales Register & Trial Balance in a single `.xlsx` workbook ready for Tally import or CA review.
                 </CardDescription>
               </div>
-              <Button variant="accent" size="sm" onClick={handleTallyExcelWorkbook}>
-                <FileSpreadsheet className="h-4 w-4" /> Download Tally Excel (.xlsx)
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Link to="/tally-report">
+                  <Button variant="outline" size="sm">
+                    <FileCode2 className="h-4 w-4" /> Open Direct Tally XML Page
+                  </Button>
+                </Link>
+                <Button variant="accent" size="sm" onClick={handleTallyExcelWorkbook}>
+                  <FileSpreadsheet className="h-4 w-4" /> Download Tally Excel (.xlsx)
+                </Button>
+              </div>
             </CardHeader>
           </Card>
 

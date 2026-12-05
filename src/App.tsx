@@ -9,6 +9,7 @@ import { OrdersSalesPage } from '@/pages/simple/OrdersSalesPage'
 import { InvoiceBillingPage } from '@/pages/simple/InvoiceBillingPage'
 import { CustomersPaymentsPage } from '@/pages/simple/CustomersPaymentsPage'
 import { SimpleReportsPage } from '@/pages/simple/SimpleReportsPage'
+import { TallyReportPage } from '@/pages/simple/TallyReportPage'
 
 export function App() {
   return (
@@ -22,6 +23,7 @@ export function App() {
             <Route path="/invoices" element={<InvoiceBillingPage />} />
             <Route path="/customers" element={<CustomersPaymentsPage />} />
             <Route path="/reports" element={<SimpleReportsPage />} />
+            <Route path="/tally-report" element={<TallyReportPage />} />
 
             {/* Clean redirects from legacy URLs */}
             <Route path="/sales/orders" element={<Navigate to="/orders" replace />} />
@@ -31,6 +33,7 @@ export function App() {
             <Route path="/inventory/stock" element={<Navigate to="/products" replace />} />
             <Route path="/accounts/receipts" element={<Navigate to="/customers?pay=1" replace />} />
             <Route path="/masters/customers" element={<Navigate to="/customers" replace />} />
+            <Route path="/reports/tally" element={<Navigate to="/tally-report" replace />} />
             <Route path="/reports/*" element={<Navigate to="/reports" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
