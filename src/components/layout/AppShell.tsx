@@ -4,13 +4,18 @@ import {
   BarChart3,
   Bell,
   Boxes,
+  ChevronRight,
   FileCode2,
   FileText,
   LayoutDashboard,
   Menu,
   RotateCcw,
   Search,
+  Settings,
+  ShieldCheck,
   ShoppingCart,
+  Tag,
+  UserCog,
   Users,
   X,
 } from 'lucide-react'
@@ -21,14 +26,44 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
-const NAV_ITEMS = [
-  { label: 'Dashboard', path: '/', icon: LayoutDashboard },
-  { label: 'Products & Stock', path: '/products', icon: Boxes },
-  { label: 'Orders & Sales', path: '/orders', icon: ShoppingCart },
-  { label: 'Invoice & Billing', path: '/invoices', icon: FileText },
-  { label: 'Customers & Payments', path: '/customers', icon: Users },
-  { label: 'Reports', path: '/reports', icon: BarChart3 },
-  { label: 'Tally Report', path: '/tally-report', icon: FileCode2 },
+interface NavItem {
+  label: string
+  path: string
+  icon: React.ComponentType<{ className?: string }>
+}
+
+interface NavGroup {
+  section: string
+  items: NavItem[]
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    section: 'Operations',
+    items: [
+      { label: 'Dashboard', path: '/', icon: LayoutDashboard },
+      { label: 'Products & Stock', path: '/products', icon: Boxes },
+      { label: 'Orders & Sales', path: '/orders', icon: ShoppingCart },
+      { label: 'Invoice & Billing', path: '/invoices', icon: FileText },
+      { label: 'Customers & Payments', path: '/customers', icon: Users },
+    ],
+  },
+  {
+    section: 'Reports & Tally',
+    items: [
+      { label: 'Business Reports', path: '/reports', icon: BarChart3 },
+      { label: 'Tally Report', path: '/tally-report', icon: FileCode2 },
+    ],
+  },
+  {
+    section: 'Administration',
+    items: [
+      { label: 'User Roles', path: '/admin/users', icon: UserCog },
+      { label: 'Role Management', path: '/admin/roles', icon: ShieldCheck },
+      { label: 'Channel Pricing', path: '/admin/channel-pricing', icon: Tag },
+      { label: 'Settings', path: '/admin/settings', icon: Settings },
+    ],
+  },
 ]
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -97,13 +132,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         })
       )
 
+    state.users
+      .filter((u) => u.name.toLowerCase().includes(q) || u.role.toLowerCase().includes(q))
+      .slice(0, 2)
+      .forEach((u) =>
+        hits.push({
+          type: 'User',
+          title: u.name,
+          subtitle: `${u.role} • ${u.department}`,
+          route: '/admin/users',
+        })
+      )
+
+    NAV_GROUPS.forEach((g) =>
+      g.items.forEach((item) => {
+        if (item.label.toLowerCase().includes(q) || g.section.toLowerCase().includes(q)) {
+          hits.push({
+            type: 'Page',
+            title: item.label,
+            subtitle: `${g.section} module`,
+            route: item.path,
+          })
+        }
+      })
+    )
+
     return hits.slice(0, 10)
-  }, [searchQuery, state.products, state.customers, state.salesInvoices, state.salesOrders])
+  }, [searchQuery, state.products, state.customers, state.salesInvoices, state.salesOrders, state.users])
+
+  const activeBreadcrumb = useMemo(() => {
+    for (const g of NAV_GROUPS) {
+      for (const item of g.items) {
+        const match = item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path)
+        if (match) return { section: g.section, label: item.label }
+      }
+    }
+    return { section: 'Operations', label: 'Dashboard' }
+  }, [location.pathname])
 
   const SidebarContent = () => (
     <div className="flex h-full flex-col bg-navy-950 text-slate-200">
       {/* Brand */}
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-4">
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
         <Link to="/" className="flex items-center gap-2.5" onClick={() => setMobileOpen(false)}>
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-sm font-bold text-white shadow-sm">
             FD
@@ -118,29 +188,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
-      {/* 6 Simple Modules */}
-      <nav className="flex-1 space-y-1 px-3 py-4">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon
-          const isActive =
-            item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path)
-          return (
-            <Link
-              key={item.path}
-              to={item.path}
-              onClick={() => setMobileOpen(false)}
-              className={cn(
-                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-colors',
-                isActive
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-300 hover:bg-white/10 hover:text-white'
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{item.label}</span>
-            </Link>
-          )
-        })}
+      {/* Divided Navigation Sections */}
+      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.section} className="space-y-1">
+            <div className="px-3 pb-0.5 text-[10px] font-bold uppercase tracking-widest text-slate-400/90">
+              {group.section}
+            </div>
+            {group.items.map((item) => {
+              const Icon = item.icon
+              const isActive =
+                item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path)
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => setMobileOpen(false)}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-lg px-3 py-2 text-[12.5px] font-medium transition-colors',
+                    isActive
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              )
+            })}
+          </div>
+        ))}
       </nav>
 
       {/* Bottom Demo Control */}
@@ -196,6 +273,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="inline-flex shrink-0 whitespace-nowrap items-center rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-800">
               DEMO ENVIRONMENT
             </span>
+
+            <div className="hidden xl:flex items-center gap-1 text-xs text-slate-500 whitespace-nowrap">
+              <span>{activeBreadcrumb.section}</span>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+              <span className="font-semibold text-slate-800">{activeBreadcrumb.label}</span>
+            </div>
 
             {/* Global Search */}
             <div className="relative hidden md:block w-72 lg:w-96">
@@ -296,15 +379,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            <div className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1">
+            <Link
+              to="/admin/settings"
+              className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1 hover:border-blue-300 hover:bg-slate-50 transition-colors"
+              title="Open System & Company Settings"
+            >
               <div className="flex h-6 w-6 items-center justify-center rounded-full bg-navy-900 text-[11px] font-semibold text-white">
                 FD
               </div>
               <div className="hidden sm:block text-left leading-tight">
                 <div className="text-xs font-semibold text-slate-800">Fredna Admin</div>
-                <div className="text-[10px] text-slate-500">Demo Presenter</div>
+                <div className="text-[10px] text-slate-500">System Settings</div>
               </div>
-            </div>
+            </Link>
           </div>
         </header>
 

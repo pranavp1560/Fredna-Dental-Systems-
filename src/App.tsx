@@ -10,6 +10,10 @@ import { InvoiceBillingPage } from '@/pages/simple/InvoiceBillingPage'
 import { CustomersPaymentsPage } from '@/pages/simple/CustomersPaymentsPage'
 import { SimpleReportsPage } from '@/pages/simple/SimpleReportsPage'
 import { TallyReportPage } from '@/pages/simple/TallyReportPage'
+import { UsersRolesPage } from '@/pages/admin/UsersRolesPage'
+import { RoleManagementPage } from '@/pages/admin/RoleManagementPage'
+import { ChannelPricingPage } from '@/pages/admin/ChannelPricingPage'
+import { AdminSettingsPage } from '@/pages/admin/AdminSettingsPage'
 
 export function App() {
   return (
@@ -25,6 +29,12 @@ export function App() {
             <Route path="/reports" element={<SimpleReportsPage />} />
             <Route path="/tally-report" element={<TallyReportPage />} />
 
+            {/* Administration */}
+            <Route path="/admin/users" element={<UsersRolesPage />} />
+            <Route path="/admin/roles" element={<RoleManagementPage />} />
+            <Route path="/admin/channel-pricing" element={<ChannelPricingPage />} />
+            <Route path="/admin/settings" element={<AdminSettingsPage />} />
+
             {/* Clean redirects from legacy URLs */}
             <Route path="/sales/orders" element={<Navigate to="/orders" replace />} />
             <Route path="/sales/invoices" element={<Navigate to="/invoices" replace />} />
@@ -33,6 +43,9 @@ export function App() {
             <Route path="/inventory/stock" element={<Navigate to="/products" replace />} />
             <Route path="/accounts/receipts" element={<Navigate to="/customers?pay=1" replace />} />
             <Route path="/masters/customers" element={<Navigate to="/customers" replace />} />
+            <Route path="/masters/price-lists" element={<Navigate to="/admin/channel-pricing" replace />} />
+            <Route path="/settings/users" element={<Navigate to="/admin/users" replace />} />
+            <Route path="/settings/*" element={<Navigate to="/admin/settings" replace />} />
             <Route path="/reports/tally" element={<Navigate to="/tally-report" replace />} />
             <Route path="/reports/*" element={<Navigate to="/reports" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />

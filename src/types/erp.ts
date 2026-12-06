@@ -423,6 +423,7 @@ export interface PriceList {
   name: string
   customerSegment: CustomerType | 'All'
   discountPercent: number
+  minOrderAmount?: number
   effectiveFrom: string
   status: 'Active' | 'Inactive'
   description: string
@@ -470,14 +471,33 @@ export interface CompanySettings {
   activeBranchId: string
 }
 
+export interface RoleModulePermission {
+  module: string
+  view: boolean
+  create: boolean
+  edit: boolean
+  export: boolean
+}
+
+export interface RoleDefinition {
+  id: string
+  name: string
+  description: string
+  isSystem?: boolean
+  color: 'navy' | 'blue' | 'emerald' | 'purple' | 'orange'
+  permissions: RoleModulePermission[]
+}
+
 export interface AppUser {
   id: string
   name: string
   email: string
-  role: 'Managing Director' | 'Accounts Manager' | 'Sales Executive' | 'Warehouse Manager' | 'Billing Operator'
+  phone?: string
+  role: string
   department: string
   status: 'Active' | 'Inactive'
   permissions: string[]
+  lastActive?: string
 }
 
 export interface AppNotification {
@@ -511,8 +531,10 @@ export interface ERPState {
   stockAdjustments: StockAdjustment[]
   stockTransfers: StockTransfer[]
   priceLists: PriceList[]
+  channelPriceOverrides: Record<string, Record<string, number>>
   expenses: ExpenseVoucher[]
   companySettings: CompanySettings
   users: AppUser[]
+  roles: RoleDefinition[]
   notifications: AppNotification[]
 }

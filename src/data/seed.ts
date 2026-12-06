@@ -18,6 +18,7 @@ import type {
   PurchaseReturn,
   Quotation,
   ReceiptEntry,
+  RoleDefinition,
   SalesInvoice,
   SalesOrder,
   SalesOrderStatus,
@@ -865,6 +866,103 @@ export function buildInitialBatches(products: Product[]): ProductBatch[] {
   return batches
 }
 
+export const ADMIN_MODULE_NAMES = [
+  'Dashboard',
+  'Products & Stock',
+  'Orders & Sales',
+  'Invoice & Billing',
+  'Customers & Payments',
+  'Business Reports',
+  'Tally Report',
+  'Channel Pricing',
+  'Users & Role Management',
+  'Company Settings',
+] as const
+
+export const INITIAL_ROLES: RoleDefinition[] = [
+  {
+    id: 'ROLE-01',
+    name: 'Managing Director',
+    description: 'Full administrative access across operations, pricing, Tally exports, and user/role governance.',
+    isSystem: true,
+    color: 'navy',
+    permissions: ADMIN_MODULE_NAMES.map((module) => ({
+      module,
+      view: true,
+      create: true,
+      edit: true,
+      export: true,
+    })),
+  },
+  {
+    id: 'ROLE-02',
+    name: 'Accounts Manager',
+    description: 'GST invoicing, customer receipts, Tally Prime XML exports, and financial reporting.',
+    isSystem: true,
+    color: 'emerald',
+    permissions: ADMIN_MODULE_NAMES.map((module) => ({
+      module,
+      view: true,
+      create: ['Invoice & Billing', 'Customers & Payments'].includes(module),
+      edit: ['Invoice & Billing', 'Customers & Payments', 'Company Settings'].includes(module),
+      export: ['Invoice & Billing', 'Business Reports', 'Tally Report', 'Customers & Payments'].includes(module),
+    })),
+  },
+  {
+    id: 'ROLE-03',
+    name: 'Sales Executive',
+    description: 'Create customer orders, view stock availability, track clinic receivables, and view channel pricing.',
+    isSystem: true,
+    color: 'blue',
+    permissions: ADMIN_MODULE_NAMES.map((module) => ({
+      module,
+      view: !['Users & Role Management', 'Company Settings'].includes(module),
+      create: ['Orders & Sales', 'Customers & Payments'].includes(module),
+      edit: ['Orders & Sales'].includes(module),
+      export: ['Orders & Sales', 'Invoice & Billing'].includes(module),
+    })),
+  },
+  {
+    id: 'ROLE-04',
+    name: 'Warehouse Manager',
+    description: 'Manage FDS stock inward, batch/expiry tracking, order dispatch, and stock reports.',
+    isSystem: true,
+    color: 'orange',
+    permissions: ADMIN_MODULE_NAMES.map((module) => ({
+      module,
+      view: ['Dashboard', 'Products & Stock', 'Orders & Sales', 'Business Reports'].includes(module),
+      create: ['Products & Stock'].includes(module),
+      edit: ['Products & Stock', 'Orders & Sales'].includes(module),
+      export: ['Products & Stock', 'Business Reports'].includes(module),
+    })),
+  },
+  {
+    id: 'ROLE-05',
+    name: 'Billing Operator',
+    description: 'Generate GST tax invoices, print A4 invoices, and record customer payments.',
+    isSystem: false,
+    color: 'purple',
+    permissions: ADMIN_MODULE_NAMES.map((module) => ({
+      module,
+      view: ['Dashboard', 'Products & Stock', 'Orders & Sales', 'Invoice & Billing', 'Customers & Payments'].includes(module),
+      create: ['Invoice & Billing', 'Customers & Payments'].includes(module),
+      edit: ['Invoice & Billing'].includes(module),
+      export: ['Invoice & Billing'].includes(module),
+    })),
+  },
+]
+
+export const INITIAL_CHANNEL_PRICE_OVERRIDES: Record<string, Record<string, number>> = {
+  'PL-03': {
+    'PROD-001': 3150, // Dental Implant Fixture distributor special
+    'PROD-002': 2890, // SANTA distributor special
+  },
+  'PL-04': {
+    'PROD-001': 2990, // Dental Implant Fixture wholesale distributor rate
+    'PROD-027': 20900, // Surgical Guide Kit
+  },
+}
+
 const SALESPERSONS = ['Rohan Deshpande', 'Ananya Nair', 'Karan Malhotra']
 
 export function buildSeedState(): ERPState {
@@ -1403,30 +1501,53 @@ export function buildSeedState(): ERPState {
   const priceLists: PriceList[] = [
     {
       id: 'PL-01',
-      name: 'Standard Clinic MRP Rate Card',
+      name: 'Direct Dental Clinic Tier',
       customerSegment: 'Dental Clinic',
       discountPercent: 0,
+      minOrderAmount: 0,
       effectiveFrom: '2026-04-01',
       status: 'Active',
-      description: 'Default list rate for independent clinics and dentists.',
+      description: 'Standard list selling rate for independent dental clinics and practitioners.',
     },
     {
       id: 'PL-02',
       name: 'Hospital & Institutional Tier (8% Off)',
       customerSegment: 'Hospital',
       discountPercent: 8,
+      minOrderAmount: 25000,
       effectiveFrom: '2026-04-01',
       status: 'Active',
-      description: 'Volume contract pricing for multi-chair dental hospitals.',
+      description: 'Volume contract pricing for multi-chair dental hospitals & colleges.',
     },
     {
       id: 'PL-03',
-      name: 'Authorized Dealer & Distributor Tier (15% Off)',
-      customerSegment: 'Distributor',
-      discountPercent: 15,
+      name: 'Authorized Dealer Tier (12% Off)',
+      customerSegment: 'Dealer',
+      discountPercent: 12,
+      minOrderAmount: 50000,
       effectiveFrom: '2026-04-01',
       status: 'Active',
-      description: 'B2B wholesale margin tier for Maharashtra & regional distributors.',
+      description: 'Regional dealer margin tier across Maharashtra & western India.',
+    },
+    {
+      id: 'PL-04',
+      name: 'Master Distributor Tier (15% Off)',
+      customerSegment: 'Distributor',
+      discountPercent: 15,
+      minOrderAmount: 100000,
+      effectiveFrom: '2026-04-01',
+      status: 'Active',
+      description: 'B2B wholesale distributor pricing with custom implant/kit overrides.',
+    },
+    {
+      id: 'PL-05',
+      name: 'Retail / Walk-In Counter',
+      customerSegment: 'Retail Customer',
+      discountPercent: 0,
+      minOrderAmount: 0,
+      effectiveFrom: '2026-04-01',
+      status: 'Active',
+      description: 'Counter sales rate card for walk-in practitioners.',
     },
   ]
 
@@ -1478,37 +1599,56 @@ export function buildSeedState(): ERPState {
       id: 'USR-01',
       name: 'Rajiv Sharma',
       email: 'rajiv.sharma@frednadental.demo',
+      phone: '+91 98200 10101',
       role: 'Managing Director',
       department: 'Executive Management',
       status: 'Active',
-      permissions: ['All Modules', 'Financial Reports', 'Approve Discounts', 'Reset Demo'],
+      permissions: ['All Modules', 'Financial Reports', 'Approve Discounts', 'Role Governance'],
+      lastActive: 'Today, 10:15 AM',
     },
     {
       id: 'USR-02',
       name: 'Meera Joshi',
       email: 'meera.joshi@frednadental.demo',
+      phone: '+91 98200 10102',
       role: 'Accounts Manager',
       department: 'Finance & GST',
       status: 'Active',
       permissions: ['Accounts', 'GST Invoices', 'Tally Export', 'Receipts & Payments'],
+      lastActive: 'Today, 09:42 AM',
     },
     {
       id: 'USR-03',
       name: 'Rohan Deshpande',
       email: 'rohan.d@frednadental.demo',
+      phone: '+91 98200 10103',
       role: 'Sales Executive',
       department: 'Maharashtra B2B Sales',
       status: 'Active',
-      permissions: ['Quotations', 'Sales Orders', 'Customers', 'View Stock'],
+      permissions: ['Sales Orders', 'Customers', 'Channel Pricing', 'View Stock'],
+      lastActive: 'Yesterday',
     },
     {
       id: 'USR-04',
       name: 'Rajesh Kulkarni',
       email: 'rajesh.k@frednadental.demo',
+      phone: '+91 98200 10104',
       role: 'Warehouse Manager',
       department: 'Inventory & Dispatch',
       status: 'Active',
-      permissions: ['GRN', 'Batch & Expiry', 'Dispatch', 'Stock Transfer'],
+      permissions: ['Products & Stock', 'Batch & Expiry', 'Dispatch', 'Stock Reports'],
+      lastActive: 'Today, 08:30 AM',
+    },
+    {
+      id: 'USR-05',
+      name: 'Sneha Patil',
+      email: 'sneha.p@frednadental.demo',
+      phone: '+91 98200 10105',
+      role: 'Billing Operator',
+      department: 'Billing Desk',
+      status: 'Active',
+      permissions: ['Invoice & Billing', 'A4 Print', 'Receipts'],
+      lastActive: '2 days ago',
     },
   ]
 
@@ -1572,9 +1712,11 @@ export function buildSeedState(): ERPState {
     stockAdjustments,
     stockTransfers,
     priceLists,
+    channelPriceOverrides: INITIAL_CHANNEL_PRICE_OVERRIDES,
     expenses,
     companySettings: INITIAL_COMPANY_SETTINGS,
     users,
+    roles: INITIAL_ROLES,
     notifications,
   }
 }

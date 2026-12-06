@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import type {
+  AppUser,
   CompanySettings,
   CreditNote,
   Customer,
@@ -8,6 +9,7 @@ import type {
   LineItemBase,
   PaymentAllocation,
   PaymentMode,
+  PriceList,
   Product,
   ProductBatch,
   PurchaseInvoice,
@@ -15,6 +17,7 @@ import type {
   PurchaseReturn,
   Quotation,
   ReceiptEntry,
+  RoleDefinition,
   SalesInvoice,
   SalesOrder,
   SalesOrderStatus,
@@ -26,7 +29,7 @@ import type {
   SupplierPaymentEntry,
   Warehouse,
 } from '@/types/erp'
-import { buildSeedState } from '@/data/seed'
+import { buildSeedState, INITIAL_CHANNEL_PRICE_OVERRIDES, INITIAL_ROLES } from '@/data/seed'
 import {
   calculateDocumentTotals,
   getExpiryStatus,
@@ -37,7 +40,7 @@ import {
 } from '@/lib/erp-engine'
 import { addDaysISO, toISODate } from '@/lib/formatters'
 
-const STORAGE_KEY = 'fredna_dental_erp_demo_v2'
+const STORAGE_KEY = 'fredna_dental_erp_demo_v3'
 
 export interface ToastMessage {
   id: string
@@ -180,6 +183,16 @@ interface ERPContextValue {
     message: string
   }
 
+  // Admin: Users, Roles & Channel Pricing
+  addUser: (user: Omit<AppUser, 'id'>) => AppUser
+  updateUser: (user: AppUser) => void
+  addRole: (role: Omit<RoleDefinition, 'id'>) => RoleDefinition
+  updateRole: (role: RoleDefinition) => void
+  addPriceList: (priceList: Omit<PriceList, 'id'>) => PriceList
+  updatePriceList: (priceList: PriceList) => void
+  setChannelPriceOverride: (priceListId: string, productId: string, rate: number) => void
+  clearChannelPriceOverride: (priceListId: string, productId: string) => void
+
   // Settings & Notifications
   updateCompanySettings: (patch: Partial<CompanySettings>) => void
   markNotificationRead: (id: string) => void
@@ -195,7 +208,11 @@ function loadInitialState(): ERPState {
     if (raw) {
       const parsed = JSON.parse(raw) as ERPState
       if (parsed && Array.isArray(parsed.products) && parsed.products.length > 0) {
-        return parsed
+        return {
+          ...parsed,
+          roles: Array.isArray(parsed.roles) && parsed.roles.length > 0 ? parsed.roles : INITIAL_ROLES,
+          channelPriceOverrides: parsed.channelPriceOverrides ?? INITIAL_CHANNEL_PRICE_OVERRIDES,
+        }
       }
     }
   } catch {
@@ -1154,6 +1171,80 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     return { ok: true, message: transferNumber }
   }
 
+  const addUser = (user: Omit<AppUser, 'id'>): AppUser => {
+    const created: AppUser = { ...user, id: `USR-${Date.now().toString().slice(-4)}` }
+    setState((prev) => ({ ...prev, users: [created, ...prev.users] }))
+    notify('User Added', `${created.name} assigned to ${created.role}.`)
+    return created
+  }
+
+  const updateUser = (user: AppUser) => {
+    setState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) => (u.id === user.id ? user : u)),
+    }))
+    notify('User Updated', `${user.name}'s profile and role updated.`)
+  }
+
+  const addRole = (role: Omit<RoleDefinition, 'id'>): RoleDefinition => {
+    const created: RoleDefinition = { ...role, id: `ROLE-${Date.now().toString().slice(-4)}` }
+    setState((prev) => ({ ...prev, roles: [...prev.roles, created] }))
+    notify('Role Created', `Role "${created.name}" added to permission matrix.`)
+    return created
+  }
+
+  const updateRole = (role: RoleDefinition) => {
+    setState((prev) => ({
+      ...prev,
+      roles: prev.roles.map((r) => (r.id === role.id ? role : r)),
+    }))
+    notify('Role Permissions Saved', `Updated access permissions for ${role.name}.`)
+  }
+
+  const addPriceList = (priceList: Omit<PriceList, 'id'>): PriceList => {
+    const created: PriceList = { ...priceList, id: `PL-${Date.now().toString().slice(-4)}` }
+    setState((prev) => ({ ...prev, priceLists: [...prev.priceLists, created] }))
+    notify('Channel Tier Added', `${created.name} (${created.discountPercent}% discount) created.`)
+    return created
+  }
+
+  const updatePriceList = (priceList: PriceList) => {
+    setState((prev) => ({
+      ...prev,
+      priceLists: prev.priceLists.map((pl) => (pl.id === priceList.id ? priceList : pl)),
+    }))
+    notify('Channel Tier Updated', `${priceList.name} saved.`)
+  }
+
+  const setChannelPriceOverride = (priceListId: string, productId: string, rate: number) => {
+    setState((prev) => ({
+      ...prev,
+      channelPriceOverrides: {
+        ...prev.channelPriceOverrides,
+        [priceListId]: {
+          ...(prev.channelPriceOverrides[priceListId] || {}),
+          [productId]: round2(Math.max(0, rate)),
+        },
+      },
+    }))
+    notify('Channel Rate Saved', 'Custom product channel rate updated.')
+  }
+
+  const clearChannelPriceOverride = (priceListId: string, productId: string) => {
+    setState((prev) => {
+      const nextTier = { ...(prev.channelPriceOverrides[priceListId] || {}) }
+      delete nextTier[productId]
+      return {
+        ...prev,
+        channelPriceOverrides: {
+          ...prev.channelPriceOverrides,
+          [priceListId]: nextTier,
+        },
+      }
+    })
+    notify('Override Cleared', 'Reverted SKU to default channel tier discount.', 'info')
+  }
+
   const updateCompanySettings = (patch: Partial<CompanySettings>) => {
     setState((prev) => ({
       ...prev,
@@ -1217,6 +1308,14 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         recordPurchaseReturn,
         createStockAdjustment,
         createStockTransfer,
+        addUser,
+        updateUser,
+        addRole,
+        updateRole,
+        addPriceList,
+        updatePriceList,
+        setChannelPriceOverride,
+        clearChannelPriceOverride,
         updateCompanySettings,
         markNotificationRead,
         markAllNotificationsRead,
