@@ -8,14 +8,14 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-navy-900 text-white hover:bg-navy-800 shadow-sm',
-        accent: 'bg-blue-600 text-white hover:bg-blue-700 shadow-sm',
-        destructive: 'bg-red-600 text-white hover:bg-red-700 shadow-sm',
-        success: 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm',
-        outline: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-        secondary: 'bg-slate-100 text-slate-800 hover:bg-slate-200',
-        ghost: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
-        link: 'text-blue-600 underline-offset-4 hover:underline',
+        default: 'bg-brand-blue text-white hover:bg-brand-blue-hover shadow-xs',
+        accent: 'bg-brand-blue-dark text-white hover:bg-brand-blue-darker shadow-xs',
+        destructive: 'bg-red-600 text-white hover:bg-red-700 shadow-xs',
+        success: 'bg-brand-green-action text-white hover:bg-brand-green-action-hover shadow-xs',
+        outline: 'border border-brand-border-strong bg-brand-surface text-brand-text hover:bg-brand-bg hover:border-brand-blue-border',
+        secondary: 'bg-brand-green-light text-brand-green-dark border border-brand-green-border hover:bg-brand-green-tint',
+        ghost: 'text-brand-text-secondary hover:bg-brand-blue-light hover:text-brand-blue',
+        link: 'text-brand-blue underline-offset-4 hover:underline',
       },
       size: {
         default: 'h-9 px-3.5 py-2',

@@ -1,38 +1,48 @@
 import type {
   AppNotification,
   AppUser,
+  AuditLogEntry,
+  BankAccount,
   CompanySettings,
   CreditNote,
   Customer,
+  DebitNote,
+  DownloadItem,
   ERPState,
   ExpenseVoucher,
   GoodsReceiptNote,
   GSTRate,
+  ImportFeedItem,
   LineItemBase,
+  ModuleKey,
   PriceList,
   Product,
   ProductBatch,
   ProductCategory,
+  ProductGroup,
+  ProductSubgroup,
   PurchaseInvoice,
   PurchaseOrder,
   PurchaseReturn,
   Quotation,
   ReceiptEntry,
   RoleDefinition,
+  RoleModulePermission,
   SalesInvoice,
   SalesOrder,
-  SalesOrderStatus,
   SalesReturn,
   StockAdjustment,
   StockLedgerEntry,
   StockTransfer,
   Supplier,
   SupplierPaymentEntry,
+  SurgicalGuideOrder,
+  SurgicalGuideProduct,
   UnitOfMeasurement,
   Warehouse,
 } from '@/types/erp'
 import { addDaysISO, toISODate } from '@/lib/formatters'
-import { calculateDocumentTotals, calculateLineItem, round2 } from '@/lib/erp-engine'
+import { calculateDocumentTotals, calculateGST, calculateLineItem, round2 } from '@/lib/erp-engine'
 
 const BASE_TODAY = toISODate(new Date())
 
@@ -56,17 +66,45 @@ export const INITIAL_COMPANY_SETTINGS: CompanySettings = {
   ifscCode: 'HDFC0000001',
   bankBranch: 'Marol Naka, Andheri East, Mumbai',
   upiId: 'frednadental@hdfcbank.demo',
-  invoicePrefix: 'FDS/26-27/',
-  orderPrefix: 'SO-26-',
-  quotePrefix: 'QT-26-',
-  poPrefix: 'PO-26-',
-  receiptPrefix: 'RCP-26-',
+  invoicePrefix: 'INV-',
+  orderPrefix: 'ORD-',
+  surgicalGuidePrefix: 'SG-',
+  purchasePrefix: 'PUR-',
+  creditNotePrefix: 'CN-',
+  debitNotePrefix: 'DN-',
+  quotePrefix: 'QT-',
+  poPrefix: 'PO-',
+  receiptPrefix: 'RCP-',
   defaultTerms:
     '1. Goods once sold & sterile seal opened will not be taken back.\n2. Subject to Mumbai Jurisdiction.\n3. Interest @18% p.a. will be charged on overdue invoices beyond due date.\n4. Demo Presentation Document — Not a statutory tax invoice.',
   financialYearStart: '2026-04-01',
   financialYearEnd: '2027-03-31',
   activeBranchId: 'BR-MUM',
+  defaultGstRate: 12,
+  defaultUom: 'PCS',
+  allowNegativeStock: false,
+  requireApprovalBeforeInvoice: true,
+  autoDownloadImportErrors: true,
+  auditTrailEnabled: true,
 }
+
+export const INITIAL_PRODUCT_GROUPS: ProductGroup[] = [
+  { id: 'PG-01', code: 'GRP-IMP', name: 'Dental Implants', description: 'Titanium implant fixtures & surgical systems', status: 'Active' },
+  { id: 'PG-02', code: 'GRP-ABT', name: 'Abutments & Prosthetics', description: 'Standard, multi-unit, angled abutments, copings & analogs', status: 'Active' },
+  { id: 'PG-03', code: 'GRP-KIT', name: 'Surgical Kits', description: 'Implant surgical kits, convenient kits & surgical guide kits', status: 'Active' },
+  { id: 'PG-04', code: 'GRP-GRF', name: 'Bone Grafts', description: 'Freossi bone void fillers & regenerative granules', status: 'Active' },
+  { id: 'PG-05', code: 'GRP-ORL', name: 'Oral Care & Gels', description: 'Topical anaesthetic gels, cleaners & Plaqfre solutions', status: 'Active' },
+]
+
+export const INITIAL_PRODUCT_SUBGROUPS: ProductSubgroup[] = [
+  { id: 'PSG-01', code: 'SUB-FIX', name: 'Implant Fixtures', productGroupId: 'PG-01', description: 'Core dental implant fixtures & SANTA line', status: 'Active' },
+  { id: 'PSG-02', code: 'SUB-ABT', name: 'Standard & Milling Abutments', productGroupId: 'PG-02', description: 'Angled, cemented, healing, temporary & Ti-base abutments', status: 'Active' },
+  { id: 'PSG-03', code: 'SUB-MLT', name: 'Multi-Unit Prosthetics', productGroupId: 'PG-02', description: 'Multi-unit abutments, screws, caps & cylinders', status: 'Active' },
+  { id: 'PSG-04', code: 'SUB-COP', name: 'Impression Copings & Analogs', productGroupId: 'PG-02', description: 'Pickup/transfer copings, lab analogs & guide pins', status: 'Active' },
+  { id: 'PSG-05', code: 'SUB-KIT', name: 'Implant & Guide Kits', productGroupId: 'PG-03', description: 'Full surgical, guide & convenient mini kits', status: 'Active' },
+  { id: 'PSG-06', code: 'SUB-GRF', name: 'Synthetic Bone Granules', productGroupId: 'PG-04', description: '0.25 Gm & 0.50 Gm Freossi bone void granules', status: 'Active' },
+  { id: 'PSG-07', code: 'SUB-ORL', name: 'Gels, Cleaners & Mouthwash', productGroupId: 'PG-05', description: 'Frecaine Gel, Frim Cleaner & Plaqfre range', status: 'Active' },
+]
 
 export const INITIAL_WAREHOUSES: Warehouse[] = [
   {
@@ -766,7 +804,7 @@ export const INITIAL_PRODUCTS: Product[] = PRODUCT_SEEDS.map((tuple, idx) => {
     expiryTrackingEnabled,
   ] = tuple
 
-  const catPrefix: Record<ProductCategory, string> = {
+  const catPrefix: Record<string, string> = {
     'Dental Implants': 'IMP',
     'Abutments & Prosthetics': 'ABT',
     'Surgical Kits': 'KIT',
@@ -774,11 +812,39 @@ export const INITIAL_PRODUCTS: Product[] = PRODUCT_SEEDS.map((tuple, idx) => {
     'Oral Care & Gels': 'ORL',
   }
 
+  const groupMap: Record<string, string> = {
+    'Dental Implants': 'PG-01',
+    'Abutments & Prosthetics': 'PG-02',
+    'Surgical Kits': 'PG-03',
+    'Bone Grafts': 'PG-04',
+    'Oral Care & Gels': 'PG-05',
+  }
+
+  const getSubgroup = (prodName: string, cat: string): { id: string; name: string } => {
+    if (cat === 'Dental Implants') return { id: 'PSG-01', name: 'Implant Fixtures' }
+    if (cat === 'Surgical Kits') return { id: 'PSG-05', name: 'Implant & Guide Kits' }
+    if (cat === 'Bone Grafts') return { id: 'PSG-06', name: 'Synthetic Bone Granules' }
+    if (cat === 'Oral Care & Gels') return { id: 'PSG-07', name: 'Gels, Cleaners & Mouthwash' }
+    const upper = prodName.toUpperCase()
+    if (upper.includes('COPING') || upper.includes('ANALOG') || upper.includes('ANALAOG') || upper.includes('GUIDE PIN')) {
+      return { id: 'PSG-04', name: 'Impression Copings & Analogs' }
+    }
+    if (upper.includes('MULTI') || upper.includes('MIULTI')) {
+      return { id: 'PSG-03', name: 'Multi-Unit Prosthetics' }
+    }
+    return { id: 'PSG-02', name: 'Standard & Milling Abutments' }
+  }
+
+  const sub = getSubgroup(name, category)
+
   return {
     id: `PROD-${String(idx + 1).padStart(3, '0')}`,
-    sku: `FDS-${catPrefix[category]}-${String(101 + idx)}`,
+    sku: `FDS-${catPrefix[category] || 'GEN'}-${String(101 + idx)}`,
     name,
     category,
+    productGroupId: groupMap[category] || 'PG-01',
+    productSubgroupId: sub.id,
+    productSubgroup: sub.name,
     brand,
     hsnCode,
     gstRate,
@@ -866,89 +932,276 @@ export function buildInitialBatches(products: Product[]): ProductBatch[] {
   return batches
 }
 
-export const ADMIN_MODULE_NAMES = [
-  'Dashboard',
-  'Products & Stock',
-  'Orders & Sales',
-  'Invoice & Billing',
-  'Customers & Payments',
-  'Business Reports',
-  'Tally Report',
-  'Channel Pricing',
-  'Users & Role Management',
-  'Company Settings',
-] as const
+export const INITIAL_BANK_ACCOUNTS: BankAccount[] = [
+  {
+    id: 'BNK-01',
+    accountName: 'Fredna Main Operating A/C',
+    bankName: 'HDFC Bank Ltd. (Demo Placeholder)',
+    accountNumber: '50200000123456',
+    ifscCode: 'HDFC0000001',
+    branchName: 'Marol Naka, Andheri East, Mumbai',
+    accountType: 'Current',
+    upiId: 'frednadental@hdfcbank.demo',
+    isDefault: true,
+    status: 'Active',
+  },
+  {
+    id: 'BNK-02',
+    accountName: 'Fredna Surgical & Implant Collection A/C',
+    bankName: 'ICICI Bank Ltd.',
+    accountNumber: '001805009876',
+    ifscCode: 'ICIC0000018',
+    branchName: 'Chakala MIDC, Andheri East, Mumbai',
+    accountType: 'Collection',
+    upiId: 'fdssurgical@icici.demo',
+    isDefault: false,
+    status: 'Active',
+  },
+  {
+    id: 'BNK-03',
+    accountName: 'Fredna Trade Reserve A/C',
+    bankName: 'Axis Bank Ltd.',
+    accountNumber: '9180200441122',
+    ifscCode: 'UTIB0000234',
+    branchName: 'BKC Corporate Branch, Mumbai',
+    accountType: 'Savings',
+    upiId: '',
+    isDefault: false,
+    status: 'Inactive',
+  },
+]
+
+export const INITIAL_SURGICAL_GUIDE_PRODUCTS: SurgicalGuideProduct[] = [
+  {
+    id: 'SGP-01',
+    code: 'SGP-001',
+    name: 'Single Implant Tooth-Supported Surgical Guide',
+    hsnCode: '90211000',
+    gstRate: 12,
+    defaultAmount: 5500,
+    status: 'Active',
+    description: 'Single osteotomy CBCT-planned SLA resin guide with titanium sleeve',
+  },
+  {
+    id: 'SGP-02',
+    code: 'SGP-002',
+    name: 'Dual / Triple Implant Partial-Arch Surgical Guide',
+    hsnCode: '90211000',
+    gstRate: 12,
+    defaultAmount: 8500,
+    status: 'Active',
+    description: '2–3 implant guided template with mucosal/tooth support',
+  },
+  {
+    id: 'SGP-03',
+    code: 'SGP-003',
+    name: 'Multiple Implant Quadrant Surgical Guide (4–5 Sites)',
+    hsnCode: '90211000',
+    gstRate: 12,
+    defaultAmount: 11500,
+    status: 'Active',
+    description: 'Multi-site guided sleeve protocol with drill sequence chart',
+  },
+  {
+    id: 'SGP-04',
+    code: 'SGP-004',
+    name: 'Full-Arch Bone-Supported All-on-4 / All-on-6 Guide',
+    hsnCode: '90211000',
+    gstRate: 12,
+    defaultAmount: 18500,
+    status: 'Active',
+    description: 'Stackable bone reduction + fixation pin + osteotomy guide assembly',
+  },
+  {
+    id: 'SGP-05',
+    code: 'SGP-005',
+    name: 'Zygomatic / Pterygoid Sinus Surgical Guide',
+    hsnCode: '90211000',
+    gstRate: 12,
+    defaultAmount: 22000,
+    status: 'Active',
+    description: 'Complex anatomical planning with custom lateral window windowing',
+  },
+  {
+    id: 'SGP-06',
+    code: 'SGP-006',
+    name: 'Digital Wax-Up & Prosthetic Try-In Stent',
+    hsnCode: '90212900',
+    gstRate: 12,
+    defaultAmount: 4500,
+    status: 'Active',
+    description: 'Pre-surgical radiographic scan stent & occlusal verification shell',
+  },
+]
+
+export const ERP_MODULES: Array<{
+  module: ModuleKey
+  label: string
+  specialLabel?: string
+}> = [
+  { module: 'dashboard', label: 'Dashboard' },
+  { module: 'orders', label: 'Orders', specialLabel: 'Edit Invoiced Order' },
+  { module: 'invoices', label: 'Invoices', specialLabel: 'Cancel Invoice' },
+  { module: 'surgicalGuides', label: 'Surgical Guide', specialLabel: 'Edit Invoiced Guide' },
+  { module: 'purchases', label: 'Purchases', specialLabel: 'Reverse Purchase' },
+  { module: 'creditNotes', label: 'Credit Note', specialLabel: 'Inventory Return Impact' },
+  { module: 'debitNotes', label: 'Debit Note', specialLabel: 'Inventory Return Impact' },
+  { module: 'products', label: 'Products' },
+  { module: 'stockMovement', label: 'Stock Movement', specialLabel: 'Manual Stock Adjust' },
+  { module: 'customers', label: 'Customers' },
+  { module: 'vendors', label: 'Vendors' },
+  { module: 'productGroups', label: 'Product Group' },
+  { module: 'productSubgroups', label: 'Product Subgroup' },
+  { module: 'surgicalGuideProducts', label: 'Surgical Guide Products' },
+  { module: 'reports', label: 'Reports' },
+  { module: 'tally', label: 'Tally Reports / Exports' },
+  { module: 'userRoles', label: 'User Role', specialLabel: 'Add / Activate User' },
+  { module: 'userManagement', label: 'User Management', specialLabel: 'Modify Role Matrix' },
+  { module: 'settings', label: 'Settings' },
+  { module: 'importFeeds', label: 'Import Feeds' },
+  { module: 'downloads', label: 'Downloads' },
+]
+
+function buildRolePermissions(
+  override: (m: ModuleKey) => Partial<RoleModulePermission>
+): RoleModulePermission[] {
+  return ERP_MODULES.map((def) => ({
+    module: def.module,
+    label: def.label,
+    specialLabel: def.specialLabel,
+    view: false,
+    add: false,
+    edit: false,
+    delete: false,
+    approve: false,
+    import: false,
+    export: false,
+    print: false,
+    bulkPrint: false,
+    generateInvoice: false,
+    special: false,
+    ...override(def.module),
+  }))
+}
 
 export const INITIAL_ROLES: RoleDefinition[] = [
   {
     id: 'ROLE-01',
-    name: 'Managing Director',
-    description: 'Full administrative access across operations, pricing, Tally exports, and user/role governance.',
+    name: 'Main Admin',
+    description: 'Full unrestricted access across all ERP modules, user creation, permission governance, and invoiced order edits.',
+    isMainAdmin: true,
     isSystem: true,
     color: 'navy',
-    permissions: ADMIN_MODULE_NAMES.map((module) => ({
-      module,
+    permissions: buildRolePermissions(() => ({
       view: true,
-      create: true,
+      add: true,
       edit: true,
+      delete: true,
+      approve: true,
+      import: true,
       export: true,
+      print: true,
+      bulkPrint: true,
+      generateInvoice: true,
+      special: true,
     })),
   },
   {
     id: 'ROLE-02',
     name: 'Accounts Manager',
-    description: 'GST invoicing, customer receipts, Tally Prime XML exports, and financial reporting.',
+    description: 'Manage GST invoices, credit/debit notes, Tally XML/Excel exports, financial reports, and approve orders.',
+    isMainAdmin: false,
     isSystem: true,
     color: 'emerald',
-    permissions: ADMIN_MODULE_NAMES.map((module) => ({
-      module,
-      view: true,
-      create: ['Invoice & Billing', 'Customers & Payments'].includes(module),
-      edit: ['Invoice & Billing', 'Customers & Payments', 'Company Settings'].includes(module),
-      export: ['Invoice & Billing', 'Business Reports', 'Tally Report', 'Customers & Payments'].includes(module),
-    })),
+    permissions: buildRolePermissions((m) => {
+      if (['userRoles', 'userManagement', 'settings'].includes(m)) {
+        return { view: m === 'settings' }
+      }
+      if (['orders', 'surgicalGuides', 'invoices'].includes(m)) {
+        return {
+          view: true,
+          add: true,
+          edit: true,
+          approve: true,
+          export: true,
+          print: true,
+          bulkPrint: true,
+          generateInvoice: true,
+          special: m === 'orders' || m === 'surgicalGuides',
+        }
+      }
+      if (['creditNotes', 'debitNotes', 'purchases', 'reports', 'tally', 'downloads', 'importFeeds'].includes(m)) {
+        return {
+          view: true,
+          add: true,
+          edit: true,
+          import: true,
+          export: true,
+          print: true,
+          bulkPrint: true,
+          special: true,
+        }
+      }
+      return { view: true, export: true, print: true }
+    }),
   },
   {
     id: 'ROLE-03',
     name: 'Sales Executive',
-    description: 'Create customer orders, view stock availability, track clinic receivables, and view channel pricing.',
+    description: 'Create and edit Draft orders & Surgical Guide cases, manage customers, and view stock & invoices.',
+    isMainAdmin: false,
     isSystem: true,
     color: 'blue',
-    permissions: ADMIN_MODULE_NAMES.map((module) => ({
-      module,
-      view: !['Users & Role Management', 'Company Settings'].includes(module),
-      create: ['Orders & Sales', 'Customers & Payments'].includes(module),
-      edit: ['Orders & Sales'].includes(module),
-      export: ['Orders & Sales', 'Invoice & Billing'].includes(module),
-    })),
+    permissions: buildRolePermissions((m) => {
+      if (['userRoles', 'userManagement', 'settings', 'purchases', 'debitNotes', 'vendors'].includes(m)) {
+        return { view: false }
+      }
+      if (['orders', 'surgicalGuides'].includes(m)) {
+        return { view: true, add: true, edit: true, import: true, export: true, print: true }
+      }
+      if (m === 'customers') return { view: true, add: true, edit: true, import: true, export: true }
+      if (m === 'surgicalGuideProducts') return { view: true }
+      if (m === 'importFeeds') return { view: true }
+      if (m === 'invoices') return { view: true, print: true, bulkPrint: true, export: true }
+      return { view: true, export: m === 'reports' || m === 'downloads' }
+    }),
   },
   {
     id: 'ROLE-04',
     name: 'Warehouse Manager',
-    description: 'Manage FDS stock inward, batch/expiry tracking, order dispatch, and stock reports.',
+    description: 'Manage FDS products, purchases, stock movements, product groups/subgroups, and goods-return notes.',
+    isMainAdmin: false,
     isSystem: true,
     color: 'orange',
-    permissions: ADMIN_MODULE_NAMES.map((module) => ({
-      module,
-      view: ['Dashboard', 'Products & Stock', 'Orders & Sales', 'Business Reports'].includes(module),
-      create: ['Products & Stock'].includes(module),
-      edit: ['Products & Stock', 'Orders & Sales'].includes(module),
-      export: ['Products & Stock', 'Business Reports'].includes(module),
-    })),
+    permissions: buildRolePermissions((m) => {
+      if (['userRoles', 'userManagement', 'settings', 'tally'].includes(m)) return { view: false }
+      if (['products', 'stockMovement', 'purchases', 'productGroups', 'productSubgroups', 'vendors', 'surgicalGuideProducts'].includes(m)) {
+        return { view: true, add: true, edit: true, import: true, export: true, special: m === 'stockMovement' }
+      }
+      if (m === 'importFeeds') return { view: true }
+      if (['creditNotes', 'debitNotes'].includes(m)) {
+        return { view: true, add: true, edit: true, print: true, special: true }
+      }
+      return { view: true, export: m === 'reports' || m === 'downloads' }
+    }),
   },
   {
     id: 'ROLE-05',
     name: 'Billing Operator',
-    description: 'Generate GST tax invoices, print A4 invoices, and record customer payments.',
+    description: 'Generate invoices from Approved orders & Surgical Guides, print & bulk print A4 GST invoices.',
+    isMainAdmin: false,
     isSystem: false,
     color: 'purple',
-    permissions: ADMIN_MODULE_NAMES.map((module) => ({
-      module,
-      view: ['Dashboard', 'Products & Stock', 'Orders & Sales', 'Invoice & Billing', 'Customers & Payments'].includes(module),
-      create: ['Invoice & Billing', 'Customers & Payments'].includes(module),
-      edit: ['Invoice & Billing'].includes(module),
-      export: ['Invoice & Billing'].includes(module),
-    })),
+    permissions: buildRolePermissions((m) => {
+      if (['dashboard', 'products', 'customers', 'downloads', 'importFeeds'].includes(m)) return { view: true }
+      if (['orders', 'surgicalGuides'].includes(m)) {
+        return { view: true, generateInvoice: true, print: true, bulkPrint: true }
+      }
+      if (m === 'invoices') {
+        return { view: true, add: true, print: true, bulkPrint: true, export: true }
+      }
+      return { view: false }
+    }),
   },
 ]
 
@@ -971,21 +1224,11 @@ export function buildSeedState(): ERPState {
   const customers = INITIAL_CUSTOMERS
   const suppliers = INITIAL_SUPPLIERS
 
-  // 1. Create 50 Sales Orders + 60 Sales Invoices + 40 Receipts coherently
+  // 1. Create 24 Sales Orders (ORD-0001..ORD-0024 across Draft, Approved, Invoiced) + Surgical Guides (SG-0001..SG-0010) + Invoices (INV-0001..)
   const salesOrders: SalesOrder[] = []
+  const surgicalGuides: SurgicalGuideOrder[] = []
   const salesInvoices: SalesInvoice[] = []
   const receipts: ReceiptEntry[] = []
-
-  const statusesForOrders: SalesOrderStatus[] = [
-    'Completed',
-    'Completed',
-    'Invoiced',
-    'Invoiced',
-    'Dispatched',
-    'Processing',
-    'Confirmed',
-    'Draft',
-  ]
 
   const buildDemoLineItems = (
     seedOffset: number,
@@ -1023,19 +1266,21 @@ export function buildSeedState(): ERPState {
     return result
   }
 
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 24; i++) {
     const cust = customers[i % customers.length]
-    const orderDate = addDaysISO(BASE_TODAY, -Math.floor((49 - i) * 1.8))
-    const status = i >= 46 ? 'Draft' : i >= 43 ? 'Confirmed' : i >= 40 ? 'Processing' : i >= 37 ? 'Dispatched' : statusesForOrders[i % 4]
+    const orderDate = addDaysISO(BASE_TODAY, -Math.floor((23 - i) * 2.2))
+    const status: SalesOrder['status'] = i >= 19 ? 'Draft' : i >= 15 ? 'Approved' : 'Invoiced'
 
     const itemCount = 10 + (i % 3)
     const items = buildDemoLineItems(i * 5, itemCount, `SOI-${i}`, cust.stateCode)
 
     const totals = calculateDocumentTotals(items)
-    const orderNumber = `SO-26-${1001 + i}`
+    const orderNumber = `ORD-${String(i + 1).padStart(4, '0')}`
     const orderId = `SO-${String(i + 1).padStart(3, '0')}`
-    const hasInvoice = status === 'Invoiced' || status === 'Completed'
-    const invId = hasInvoice ? `INV-${String(salesInvoices.length + 1).padStart(3, '0')}` : undefined
+    const hasInvoice = status === 'Invoiced'
+    const invSeq = salesInvoices.length + 1
+    const invId = hasInvoice ? `INV-${String(invSeq).padStart(4, '0')}` : undefined
+    const invNumber = hasInvoice ? `INV-${String(invSeq).padStart(4, '0')}` : undefined
 
     salesOrders.push({
       id: orderId,
@@ -1047,28 +1292,22 @@ export function buildSeedState(): ERPState {
       status,
       items,
       ...totals,
-      stockReserved: status !== 'Draft' && status !== 'Cancelled',
-      deliveryChallanNumber:
-        status === 'Dispatched' || hasInvoice ? `DC-26-${1001 + i}` : undefined,
-      dispatchDate: status === 'Dispatched' || hasInvoice ? addDaysISO(orderDate, 1) : undefined,
+      stockReserved: status === 'Approved',
+      approvedBy: status !== 'Draft' ? 'Rajiv Sharma' : undefined,
+      approvedAt: status !== 'Draft' ? addDaysISO(orderDate, 0) : undefined,
+      deliveryChallanNumber: hasInvoice ? `DC-${String(i + 1).padStart(4, '0')}` : undefined,
+      dispatchDate: hasInvoice ? addDaysISO(orderDate, 1) : undefined,
       invoiceId: invId,
-      notes: 'Standard dental clinic dispatch with FEFO batch verification.',
+      invoiceNumber: invNumber,
+      notes: 'Standard dental clinic order with batch verification.',
     })
 
-    if (hasInvoice && invId) {
+    if (hasInvoice && invId && invNumber) {
       const invoiceDate = addDaysISO(orderDate, 1)
       const dueDate = addDaysISO(invoiceDate, cust.creditDays)
-      const invNumber = `FDS/26-27/${1001 + salesInvoices.length}`
-
-      // Determine payment scenario: paid, partial, unpaid, overdue
       let paidAmount = 0
-      if (salesInvoices.length % 5 === 0 || salesInvoices.length % 5 === 1) {
-        paidAmount = totals.grandTotal
-      } else if (salesInvoices.length % 5 === 2) {
-        paidAmount = Math.round(totals.grandTotal * 0.5)
-      } else {
-        paidAmount = 0
-      }
+      if (invSeq % 5 === 0 || invSeq % 5 === 1) paidAmount = totals.grandTotal
+      else if (invSeq % 5 === 2) paidAmount = Math.round(totals.grandTotal * 0.5)
 
       const invStatus: SalesInvoice['status'] =
         paidAmount >= totals.grandTotal
@@ -1090,8 +1329,11 @@ export function buildSeedState(): ERPState {
         placeOfSupply: cust.state,
         placeOfSupplyCode: cust.stateCode,
         paymentTerms: `Net ${cust.creditDays} Days`,
+        sourceType: 'Order',
+        sourceId: orderId,
+        sourceNumber: orderNumber,
         orderReference: orderNumber,
-        dispatchReference: `DC-26-${1001 + i}`,
+        dispatchReference: `DC-${String(i + 1).padStart(4, '0')}`,
         salesperson: cust.salesperson || SALESPERSONS[i % SALESPERSONS.length],
         items,
         ...totals,
@@ -1101,51 +1343,138 @@ export function buildSeedState(): ERPState {
     }
   }
 
-  // Add direct invoices until we reach exactly 60 sales invoices (with varied ageing buckets 0-30, 31-60, 61-90, 90+)
-  const extraDayOffsets = [-105, -96, -80, -72, -64, -50, -45, -36, -22, -14, -8, -5, -3, -2, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  let extraIdx = 0
-  while (salesInvoices.length < 60) {
-    const cust = customers[(salesInvoices.length + 3) % customers.length]
-    const dayOffset = extraDayOffsets[extraIdx % extraDayOffsets.length]
-    extraIdx++
-    const invoiceDate = addDaysISO(BASE_TODAY, dayOffset)
-    const dueDate = addDaysISO(invoiceDate, cust.creditDays)
-    const items = buildDemoLineItems(
-      salesInvoices.length * 7,
-      10 + (salesInvoices.length % 3),
-      `EX-${salesInvoices.length}`,
-      cust.stateCode
-    )
-    const totals = calculateDocumentTotals(items)
-    const invIdx = salesInvoices.length
-    const isPaid = invIdx % 3 === 0
-    const isPartial = !isPaid && invIdx % 4 === 1
-    const paidAmount = isPaid ? totals.grandTotal : isPartial ? Math.round(totals.grandTotal * 0.4) : 0
-    const invStatus: SalesInvoice['status'] =
-      paidAmount >= totals.grandTotal
-        ? 'Paid'
-        : paidAmount > 0
-          ? dueDate < BASE_TODAY
-            ? 'Overdue'
-            : 'Partially Paid'
-          : dueDate < BASE_TODAY
-            ? 'Overdue'
-            : 'Unpaid'
+  // Create 10 Surgical Guide Orders (SG-0001..SG-0010) — non-product clinical service workflow
+  const sgPatients = [
+    'Mr. Rajesh Deshmukh',
+    'Mrs. Sunita Kulkarni',
+    'Mr. Arvind Mehta',
+    'Ms. Priya Nair',
+    'Dr. Sameer Joshi (Self)',
+    'Mrs. Kavita Shah',
+    'Mr. Vikram Gokhale',
+    'Mrs. Meenal Sawant',
+    'Mr. Harsh Patil',
+    'Ms. Anjali Rao',
+  ]
+  const sgCaseTypes: SurgicalGuideOrder['caseType'][] = [
+    'Single Implant Guide',
+    'Multiple Implant Guide',
+    'Full Arch Bone-Supported',
+    'Sinus / Pterygoid Guide',
+    'Tooth-Supported Guide',
+  ]
+  const sgArches: SurgicalGuideOrder['archType'][] = ['Maxilla (Upper)', 'Mandible (Lower)', 'Dual Arch']
+  const sgSystems = ['FDS Tapered Hex', 'SANTA Guided', 'Straumann BLX', 'Nobel Active']
 
-    salesInvoices.push({
-      id: `INV-${String(invIdx + 1).padStart(3, '0')}`,
-      invoiceNumber: `FDS/26-27/${1001 + invIdx}`,
-      invoiceDate,
-      dueDate,
+  for (let g = 0; g < 10; g++) {
+    const cust = customers[(g * 2) % customers.length]
+    const orderDate = addDaysISO(BASE_TODAY, -(18 - g * 2))
+    const orderStatus: SurgicalGuideOrder['orderStatus'] = g >= 8 ? 'Draft' : g >= 6 ? 'Approved' : 'Invoiced'
+    const teethCount = 1 + (g % 5)
+    const sgProd = INITIAL_SURGICAL_GUIDE_PRODUCTS[g % INITIAL_SURGICAL_GUIDE_PRODUCTS.length]
+    const baseAmount = sgProd.defaultAmount
+    const courierCharges = cust.stateCode === INITIAL_COMPANY_SETTINGS.stateCode ? 250 : 450
+    const taxableAmount = baseAmount + courierCharges
+    const gstRate: GSTRate = sgProd.gstRate
+    const gst = calculateGST(taxableAmount, gstRate, INITIAL_COMPANY_SETTINGS.stateCode, cust.stateCode)
+    const rawGrand = taxableAmount + gst.totalTax
+    const grandTotal = Math.round(rawGrand)
+    const roundOff = round2(grandTotal - rawGrand)
+    const guideNumber = `SG-${String(g + 1).padStart(4, '0')}`
+    const guideId = `SGO-${String(g + 1).padStart(3, '0')}`
+    const caseType = sgCaseTypes[g % sgCaseTypes.length]
+    const archType = sgArches[g % sgArches.length]
+    const implantSystem = sgSystems[g % sgSystems.length]
+    const scanReference = `CBCT-STL-2026-${410 + g}`
+    const patientName = sgPatients[g]
+    const doctorName = cust.contactPerson
+
+    let invoiceId: string | undefined
+    let invoiceNumber: string | undefined
+    let invoiceStatus: SurgicalGuideOrder['invoiceStatus']
+
+    if (orderStatus === 'Invoiced') {
+      const invSeq = salesInvoices.length + 1
+      invoiceId = `INV-${String(invSeq).padStart(4, '0')}`
+      invoiceNumber = `INV-${String(invSeq).padStart(4, '0')}`
+      const invoiceDate = addDaysISO(orderDate, 1)
+      const dueDate = addDaysISO(invoiceDate, cust.creditDays)
+      const paidAmount = g % 3 === 0 ? grandTotal : g % 3 === 1 ? Math.round(grandTotal * 0.5) : 0
+      invoiceStatus = paidAmount >= grandTotal ? 'Paid' : paidAmount > 0 ? 'Partially Paid' : 'Unpaid'
+
+      salesInvoices.push({
+        id: invoiceId,
+        invoiceNumber,
+        invoiceDate,
+        dueDate,
+        customerId: cust.id,
+        placeOfSupply: cust.state,
+        placeOfSupplyCode: cust.stateCode,
+        paymentTerms: `Net ${cust.creditDays} Days`,
+        sourceType: 'Surgical Guide',
+        sourceId: guideId,
+        sourceNumber: guideNumber,
+        orderReference: guideNumber,
+        salesperson: cust.salesperson || SALESPERSONS[g % SALESPERSONS.length],
+        items: [],
+        surgicalGuideDetails: {
+          patientName,
+          doctorName,
+          caseType,
+          archType,
+          implantSystem,
+          teethCount,
+          scanReference,
+          productDescription: sgProd.name,
+          hsnCode: sgProd.hsnCode,
+          baseAmount,
+          courierCharges,
+        },
+        bankAccountId: 'BNK-01',
+        subtotal: taxableAmount,
+        totalDiscount: 0,
+        taxableAmount,
+        cgstTotal: gst.cgst,
+        sgstTotal: gst.sgst,
+        igstTotal: gst.igst,
+        roundOff,
+        grandTotal,
+        paidAmount,
+        status: paidAmount >= grandTotal ? 'Paid' : paidAmount > 0 ? 'Partially Paid' : dueDate < BASE_TODAY ? 'Overdue' : 'Unpaid',
+        notes: `${sgProd.name} (${caseType} • ${archType})`,
+      })
+    }
+
+    surgicalGuides.push({
+      id: guideId,
+      guideNumber,
+      orderDate,
+      expectedDate: addDaysISO(orderDate, 4),
       customerId: cust.id,
-      placeOfSupply: cust.state,
-      placeOfSupplyCode: cust.stateCode,
-      paymentTerms: `Net ${cust.creditDays} Days`,
-      salesperson: cust.salesperson || SALESPERSONS[invIdx % SALESPERSONS.length],
-      items,
-      ...totals,
-      paidAmount,
-      status: invStatus,
+      surgicalGuideProductId: sgProd.id,
+      productDescription: sgProd.name,
+      hsnCode: sgProd.hsnCode,
+      patientName,
+      doctorName,
+      caseType,
+      archType,
+      implantSystem,
+      teethCount,
+      scanReference,
+      amount: baseAmount,
+      courierCharges,
+      gstRate,
+      taxableAmount,
+      cgstTotal: gst.cgst,
+      sgstTotal: gst.sgst,
+      igstTotal: gst.igst,
+      roundOff,
+      grandTotal,
+      orderStatus,
+      invoiceId,
+      invoiceNumber,
+      invoiceStatus,
+      notes: 'CBCT + Intraoral STL merged; sleeve offset verified.',
     })
   }
 
@@ -1219,15 +1548,15 @@ export function buildSeedState(): ERPState {
     }
   })
 
-  // 30 Purchase Invoices + 15 Purchase Orders + 12 GRNs + 12 Supplier Payments
+  // 18 Purchase Records (PUR-0001..PUR-0018) + 10 Purchase Orders + 10 GRNs + Supplier Payments
   const purchaseOrders: PurchaseOrder[] = []
   const grns: GoodsReceiptNote[] = []
   const purchaseInvoices: PurchaseInvoice[] = []
   const supplierPayments: SupplierPaymentEntry[] = []
 
-  for (let p = 0; p < 30; p++) {
+  for (let p = 0; p < 18; p++) {
     const sup = suppliers[p % suppliers.length]
-    const billDate = addDaysISO(BASE_TODAY, -Math.floor((29 - p) * 2.5))
+    const billDate = addDaysISO(BASE_TODAY, -Math.floor((17 - p) * 3.5))
     const prod1 = products[(p * 2) % products.length]
     const prod2 = products[(p * 2 + 5) % products.length]
     const items = [
@@ -1243,19 +1572,20 @@ export function buildSeedState(): ERPState {
       ),
     ]
     const totals = calculateDocumentTotals(items)
-    const isPaid = p < 18
-    const isPartial = !isPaid && p < 23
+    const isPaid = p < 10
+    const isPartial = !isPaid && p < 14
     const paidAmount = isPaid ? totals.grandTotal : isPartial ? Math.round(totals.grandTotal * 0.5) : 0
     const dueDate = addDaysISO(billDate, 30)
+    const billNumber = `PUR-${String(p + 1).padStart(4, '0')}`
 
     const pi: PurchaseInvoice = {
       id: `PINV-${String(p + 1).padStart(3, '0')}`,
-      billNumber: `PB-26-${1001 + p}`,
-      supplierInvoiceNumber: `SUP/${sup.code}/${4100 + p}`,
+      billNumber,
+      supplierInvoiceNumber: `VND/${sup.code}/${4100 + p}`,
       billDate,
       dueDate,
       supplierId: sup.id,
-      grnReference: p < 15 ? `GRN-26-${101 + p}` : undefined,
+      grnReference: p < 10 ? `GRN-${String(101 + p)}` : undefined,
       items,
       taxableAmount: totals.taxableAmount,
       cgstTotal: totals.cgstTotal,
@@ -1273,14 +1603,15 @@ export function buildSeedState(): ERPState {
             : dueDate < BASE_TODAY
               ? 'Overdue'
               : 'Unpaid',
+      notes: 'Stock inward recorded against vendor bill.',
     }
     purchaseInvoices.push(pi)
 
-    if (p < 15) {
-      const poStatus: PurchaseOrder['status'] = p < 10 ? 'Received' : p < 13 ? 'Sent' : 'Draft'
+    if (p < 10) {
+      const poStatus: PurchaseOrder['status'] = p < 7 ? 'Received' : 'Sent'
       purchaseOrders.push({
         id: `PO-${String(p + 1).padStart(3, '0')}`,
-        poNumber: `PO-26-${1001 + p}`,
+        poNumber: `PO-${String(p + 1).padStart(4, '0')}`,
         poDate: addDaysISO(billDate, -5),
         expectedDate: addDaysISO(billDate, 2),
         supplierId: sup.id,
@@ -1298,10 +1629,10 @@ export function buildSeedState(): ERPState {
       if (poStatus === 'Received') {
         grns.push({
           id: `GRN-${String(grns.length + 1).padStart(3, '0')}`,
-          grnNumber: `GRN-26-${101 + p}`,
+          grnNumber: `GRN-${String(101 + p)}`,
           grnDate: billDate,
           poId: `PO-${String(p + 1).padStart(3, '0')}`,
-          poNumber: `PO-26-${1001 + p}`,
+          poNumber: `PO-${String(p + 1).padStart(4, '0')}`,
           supplierId: sup.id,
           warehouseId: p % 3 === 0 ? 'WH-PUN' : 'WH-MUM',
           supplierChallanNo: `DC-SUP-${900 + p}`,
@@ -1324,7 +1655,7 @@ export function buildSeedState(): ERPState {
     if (paidAmount > 0) {
       supplierPayments.push({
         id: `SPAY-${String(supplierPayments.length + 1).padStart(3, '0')}`,
-        voucherNumber: `PAY-26-${1001 + supplierPayments.length}`,
+        voucherNumber: `PAY-${String(supplierPayments.length + 1).padStart(4, '0')}`,
         date: addDaysISO(billDate, 10),
         supplierId: sup.id,
         paymentMode: p % 2 === 0 ? 'Bank Transfer' : 'Cheque',
@@ -1337,46 +1668,51 @@ export function buildSeedState(): ERPState {
     }
   }
 
-  // Sales Returns & Credit Notes (4)
+  // Sales Returns & Credit Notes (5: mix of Goods Return & Financial Adjustment)
   const salesReturns: SalesReturn[] = []
   const creditNotes: CreditNote[] = []
-  for (let sr = 0; sr < 4; sr++) {
-    const inv = salesInvoices[sr * 4]
-    const retItem = inv.items[0]
-    const returnQty = 1
-    const taxable = round2(retItem.rate * returnQty * (1 - retItem.discountPercent / 100))
-    const gst = round2((taxable * retItem.gstRate) / 100)
+  for (let sr = 0; sr < 5; sr++) {
+    const inv = salesInvoices[sr % salesInvoices.length]
+    const retItem = inv.items[0] || calculateLineItem({ id: `CN-FALLBACK-${sr}`, product: products[sr], qty: 2 }, INITIAL_COMPANY_SETTINGS.stateCode, '27')
+    const isGoodsReturn = sr % 2 === 0
+    const returnQty = isGoodsReturn ? 2 : 1
+    const taxable = isGoodsReturn
+      ? round2(retItem.rate * returnQty * (1 - retItem.discountPercent / 100))
+      : 2500 + sr * 500
+    const gst = round2((taxable * (isGoodsReturn ? retItem.gstRate : 12)) / 100)
     const cnId = `CN-${String(sr + 1).padStart(3, '0')}`
-    const cnNum = `CN-26-${1001 + sr}`
+    const cnNum = `CN-${String(sr + 1).padStart(4, '0')}`
     const srId = `SR-${String(sr + 1).padStart(3, '0')}`
 
-    salesReturns.push({
-      id: srId,
-      returnNumber: `SR-26-${1001 + sr}`,
-      returnDate: addDaysISO(inv.invoiceDate, 3),
-      originalInvoiceId: inv.id,
-      originalInvoiceNumber: inv.invoiceNumber,
-      customerId: inv.customerId,
-      reason: sr % 2 === 0 ? 'Shade mismatch ordered by clinic' : 'Outer box transit damage',
-      condition: sr % 2 === 0 ? 'Resalable' : 'Damaged',
-      items: [
-        {
-          ...retItem,
-          qty: returnQty,
-          taxableAmount: taxable,
-          cgstAmount: inv.igstTotal > 0 ? 0 : round2(gst / 2),
-          sgstAmount: inv.igstTotal > 0 ? 0 : round2(gst / 2),
-          igstAmount: inv.igstTotal > 0 ? gst : 0,
-          totalAmount: round2(taxable + gst),
-          resalable: sr % 2 === 0,
-        },
-      ],
-      taxableAmount: taxable,
-      gstTotal: gst,
-      totalAmount: round2(taxable + gst),
-      creditNoteId: cnId,
-      creditNoteNumber: cnNum,
-    })
+    if (isGoodsReturn) {
+      salesReturns.push({
+        id: srId,
+        returnNumber: `SR-${String(sr + 1).padStart(4, '0')}`,
+        returnDate: addDaysISO(inv.invoiceDate, 3),
+        originalInvoiceId: inv.id,
+        originalInvoiceNumber: inv.invoiceNumber,
+        customerId: inv.customerId,
+        reason: 'Accepted goods return - specification exchange',
+        condition: 'Resalable',
+        items: [
+          {
+            ...retItem,
+            qty: returnQty,
+            taxableAmount: taxable,
+            cgstAmount: inv.igstTotal > 0 ? 0 : round2(gst / 2),
+            sgstAmount: inv.igstTotal > 0 ? 0 : round2(gst / 2),
+            igstAmount: inv.igstTotal > 0 ? gst : 0,
+            totalAmount: round2(taxable + gst),
+            resalable: true,
+          },
+        ],
+        taxableAmount: taxable,
+        gstTotal: gst,
+        totalAmount: round2(taxable + gst),
+        creditNoteId: cnId,
+        creditNoteNumber: cnNum,
+      })
+    }
 
     creditNotes.push({
       id: cnId,
@@ -1385,8 +1721,25 @@ export function buildSeedState(): ERPState {
       customerId: inv.customerId,
       invoiceId: inv.id,
       invoiceNumber: inv.invoiceNumber,
-      salesReturnId: srId,
-      reason: sr % 2 === 0 ? 'Sales Return - Shade Mismatch' : 'Sales Return - Damaged Packaging',
+      salesReturnId: isGoodsReturn ? srId : undefined,
+      noteKind: isGoodsReturn ? 'Goods Return' : 'Financial Adjustment',
+      affectsInventory: isGoodsReturn,
+      items: isGoodsReturn
+        ? [
+            {
+              ...retItem,
+              qty: returnQty,
+              taxableAmount: taxable,
+              cgstAmount: inv.igstTotal > 0 ? 0 : round2(gst / 2),
+              sgstAmount: inv.igstTotal > 0 ? 0 : round2(gst / 2),
+              igstAmount: inv.igstTotal > 0 ? gst : 0,
+              totalAmount: round2(taxable + gst),
+            },
+          ]
+        : [],
+      reason: isGoodsReturn
+        ? 'Accepted clinic goods return (Stock Restored)'
+        : 'Volume rebate / financial rate difference (No Stock Impact)',
       taxableAmount: taxable,
       cgstTotal: inv.igstTotal > 0 ? 0 : round2(gst / 2),
       sgstTotal: inv.igstTotal > 0 ? 0 : round2(gst / 2),
@@ -1397,30 +1750,68 @@ export function buildSeedState(): ERPState {
     })
   }
 
-  // Purchase Returns (2)
-  const purchaseReturns: PurchaseReturn[] = purchaseInvoices.slice(0, 2).map((pi, idx) => {
+  // Debit Notes (5: mix of Goods Return to Vendor & Financial Adjustment) & legacy purchaseReturns
+  const debitNotes: DebitNote[] = []
+  const purchaseReturns: PurchaseReturn[] = []
+  for (let dn = 0; dn < 5; dn++) {
+    const pi = purchaseInvoices[dn % purchaseInvoices.length]
     const it = pi.items[0]
-    const qty = 2
-    const taxable = round2(it.rate * qty)
-    const gst = round2((taxable * it.gstRate) / 100)
-    return {
-      id: `PR-${String(idx + 1).padStart(3, '0')}`,
-      debitNoteNumber: `DN-26-${1001 + idx}`,
-      date: addDaysISO(pi.billDate, 2),
-      purchaseInvoiceId: pi.id,
-      supplierInvoiceNumber: pi.supplierInvoiceNumber,
-      supplierId: pi.supplierId,
-      reason: 'Short shelf life batch rejected at QC',
-      items: [{ ...it, qty, taxableAmount: taxable, totalAmount: round2(taxable + gst) }],
+    const isGoodsReturn = dn % 2 === 0
+    const qty = isGoodsReturn ? 2 : 1
+    const taxable = isGoodsReturn ? round2(it.rate * qty) : 1800 + dn * 400
+    const gst = round2((taxable * (isGoodsReturn ? it.gstRate : 12)) / 100)
+    const dnNum = `DN-${String(dn + 1).padStart(4, '0')}`
+    const retItem: LineItemBase = {
+      ...it,
+      qty,
       taxableAmount: taxable,
-      gstTotal: gst,
+      cgstAmount: pi.igstTotal > 0 ? 0 : round2(gst / 2),
+      sgstAmount: pi.igstTotal > 0 ? 0 : round2(gst / 2),
+      igstAmount: pi.igstTotal > 0 ? gst : 0,
       totalAmount: round2(taxable + gst),
     }
-  })
 
-  // Stock Ledger Entries (Initial Opening + Recent Movements)
+    debitNotes.push({
+      id: `DN-${String(dn + 1).padStart(3, '0')}`,
+      debitNoteNumber: dnNum,
+      date: addDaysISO(pi.billDate, 2),
+      vendorId: pi.supplierId,
+      purchaseInvoiceId: pi.id,
+      purchaseBillNumber: pi.billNumber,
+      noteKind: isGoodsReturn ? 'Goods Return' : 'Financial Adjustment',
+      affectsInventory: isGoodsReturn,
+      items: isGoodsReturn ? [retItem] : [],
+      reason: isGoodsReturn
+        ? 'Goods returned to vendor - batch / QC issue (Stock Reduced)'
+        : 'Vendor price overcharge / freight adjustment (No Stock Impact)',
+      taxableAmount: taxable,
+      cgstTotal: pi.igstTotal > 0 ? 0 : round2(gst / 2),
+      sgstTotal: pi.igstTotal > 0 ? 0 : round2(gst / 2),
+      igstTotal: pi.igstTotal > 0 ? gst : 0,
+      totalAmount: round2(taxable + gst),
+      status: 'Adjusted',
+    })
+
+    if (isGoodsReturn) {
+      purchaseReturns.push({
+        id: `PR-${String(purchaseReturns.length + 1).padStart(3, '0')}`,
+        debitNoteNumber: dnNum,
+        date: addDaysISO(pi.billDate, 2),
+        purchaseInvoiceId: pi.id,
+        supplierInvoiceNumber: pi.supplierInvoiceNumber,
+        supplierId: pi.supplierId,
+        reason: 'Goods returned to vendor - batch / QC issue',
+        items: [retItem],
+        taxableAmount: taxable,
+        gstTotal: gst,
+        totalAmount: round2(taxable + gst),
+      })
+    }
+  }
+
+  // Stock Ledger Entries (Initial Opening + Purchases + Sales/Returns with Previous & Updated Stock)
   const stockLedger: StockLedgerEntry[] = []
-  products.slice(0, 25).forEach((prod, idx) => {
+  products.forEach((prod, idx) => {
     const openQty = prod.currentStock + 8
     stockLedger.push({
       id: `SL-OP-${idx}`,
@@ -1431,6 +1822,8 @@ export function buildSeedState(): ERPState {
       referenceNumber: 'OPN-FY26-27',
       qtyIn: openQty,
       qtyOut: 0,
+      previousStock: 0,
+      updatedStock: openQty,
       runningBalance: openQty,
       unitCost: prod.purchasePrice,
       remarks: 'FY 2026-27 Opening Stock Balance',
@@ -1440,14 +1833,38 @@ export function buildSeedState(): ERPState {
       date: addDaysISO(BASE_TODAY, -(idx % 20) - 1),
       productId: prod.id,
       warehouseId: prod.defaultWarehouseId,
-      type: 'Sales Dispatch',
-      referenceNumber: `DC-26-${1001 + idx}`,
+      type: 'Sales Invoice',
+      referenceNumber: `INV-${String((idx % 15) + 1).padStart(4, '0')}`,
       qtyIn: 0,
       qtyOut: 8,
+      previousStock: openQty,
+      updatedStock: prod.currentStock,
       runningBalance: prod.currentStock,
       unitCost: prod.purchasePrice,
-      remarks: 'Dispatched against confirmed clinic order',
+      remarks: 'Dispatched against invoiced clinic order',
     })
+  })
+
+  purchaseInvoices.slice(0, 8).forEach((pi, idx) => {
+    const it = pi.items[0]
+    const prod = products.find((p) => p.id === it.productId)
+    if (prod) {
+      stockLedger.push({
+        id: `SL-PUR-${idx}`,
+        date: pi.billDate,
+        productId: prod.id,
+        warehouseId: prod.defaultWarehouseId,
+        type: 'Purchase',
+        referenceNumber: pi.billNumber,
+        qtyIn: it.qty,
+        qtyOut: 0,
+        previousStock: Math.max(0, prod.currentStock - it.qty),
+        updatedStock: prod.currentStock,
+        runningBalance: prod.currentStock,
+        unitCost: it.rate,
+        remarks: `Stock increased from purchase ${pi.billNumber}`,
+      })
+    }
   })
 
   const stockAdjustments: StockAdjustment[] = [
@@ -1594,73 +2011,240 @@ export function buildSeedState(): ERPState {
     },
   ]
 
+  const bySalespersonIds = (spName: string) =>
+    customers.filter((c) => c.salesperson === spName).map((c) => c.id)
+
   const users: AppUser[] = [
     {
       id: 'USR-01',
+      employeeId: 'EMP-001',
+      username: 'rajiv.sharma',
+      password: 'admin123',
+      portalAccess: 'erp',
       name: 'Rajiv Sharma',
       email: 'rajiv.sharma@frednadental.demo',
       phone: '+91 98200 10101',
-      role: 'Managing Director',
+      role: 'Main Admin',
       department: 'Executive Management',
       status: 'Active',
-      permissions: ['All Modules', 'Financial Reports', 'Approve Discounts', 'Role Governance'],
+      permissions: ['All Modules', 'User Creation', 'Role Management', 'Edit Invoiced Orders'],
       lastActive: 'Today, 10:15 AM',
     },
     {
       id: 'USR-02',
+      employeeId: 'EMP-002',
+      username: 'meera.joshi',
+      password: 'erp123',
+      portalAccess: 'erp',
       name: 'Meera Joshi',
       email: 'meera.joshi@frednadental.demo',
       phone: '+91 98200 10102',
       role: 'Accounts Manager',
       department: 'Finance & GST',
       status: 'Active',
-      permissions: ['Accounts', 'GST Invoices', 'Tally Export', 'Receipts & Payments'],
+      permissions: ['Invoices', 'Credit/Debit Notes', 'Tally XML/Excel', 'Approve Orders'],
       lastActive: 'Today, 09:42 AM',
     },
     {
       id: 'USR-03',
+      employeeId: 'EMP-S01',
+      username: 'rohan.d',
+      password: 'sales123',
+      portalAccess: 'salesman',
+      assignedCustomerIds: bySalespersonIds('Rohan Deshpande'),
+      canEditOwnDraftOrders: true,
+      canDeleteOwnDraftOrders: true,
+      canViewOutstanding: true,
+      canApplyDiscount: true,
       name: 'Rohan Deshpande',
       email: 'rohan.d@frednadental.demo',
       phone: '+91 98200 10103',
       role: 'Sales Executive',
       department: 'Maharashtra B2B Sales',
       status: 'Active',
-      permissions: ['Sales Orders', 'Customers', 'Channel Pricing', 'View Stock'],
+      permissions: ['Salesman App', 'Assigned Customers', 'Draft Orders'],
       lastActive: 'Yesterday',
     },
     {
+      id: 'USR-06',
+      employeeId: 'EMP-S02',
+      username: 'ananya.n',
+      password: 'sales123',
+      portalAccess: 'salesman',
+      assignedCustomerIds: bySalespersonIds('Ananya Nair'),
+      canEditOwnDraftOrders: true,
+      canDeleteOwnDraftOrders: false,
+      canViewOutstanding: true,
+      canApplyDiscount: true,
+      name: 'Ananya Nair',
+      email: 'ananya.nair@frednadental.demo',
+      phone: '+91 98200 10106',
+      role: 'Sales Executive',
+      department: 'West & South Clinics',
+      status: 'Active',
+      permissions: ['Salesman App', 'Assigned Customers', 'Draft Orders'],
+      lastActive: 'Today, 11:05 AM',
+    },
+    {
+      id: 'USR-07',
+      employeeId: 'EMP-S03',
+      username: 'karan.m',
+      password: 'sales123',
+      portalAccess: 'salesman',
+      assignedCustomerIds: bySalespersonIds('Karan Malhotra'),
+      canEditOwnDraftOrders: true,
+      canDeleteOwnDraftOrders: false,
+      canViewOutstanding: false,
+      canApplyDiscount: false,
+      name: 'Karan Malhotra',
+      email: 'karan.m@frednadental.demo',
+      phone: '+91 98200 10107',
+      role: 'Sales Executive',
+      department: 'Gujarat & Goa Dealers',
+      status: 'Active',
+      permissions: ['Salesman App', 'Assigned Customers', 'Draft Orders'],
+      lastActive: '2 hours ago',
+    },
+    {
       id: 'USR-04',
+      employeeId: 'EMP-004',
+      username: 'rajesh.k',
+      password: 'erp123',
+      portalAccess: 'erp',
       name: 'Rajesh Kulkarni',
       email: 'rajesh.k@frednadental.demo',
       phone: '+91 98200 10104',
       role: 'Warehouse Manager',
       department: 'Inventory & Dispatch',
       status: 'Active',
-      permissions: ['Products & Stock', 'Batch & Expiry', 'Dispatch', 'Stock Reports'],
+      permissions: ['Products', 'Purchases', 'Stock Movement', 'Goods Returns'],
       lastActive: 'Today, 08:30 AM',
     },
     {
       id: 'USR-05',
+      employeeId: 'EMP-005',
+      username: 'sneha.p',
+      password: 'erp123',
+      portalAccess: 'erp',
       name: 'Sneha Patil',
       email: 'sneha.p@frednadental.demo',
       phone: '+91 98200 10105',
       role: 'Billing Operator',
       department: 'Billing Desk',
       status: 'Active',
-      permissions: ['Invoice & Billing', 'A4 Print', 'Receipts'],
+      permissions: ['Generate Invoices', 'Print & Bulk Print'],
       lastActive: '2 days ago',
+    },
+  ]
+
+  const salesmanIdByName = new Map(users.map((u) => [u.name, u.id]))
+  salesOrders.forEach((o) => {
+    o.salesmanUserId = salesmanIdByName.get(o.salesperson)
+  })
+
+  const auditTrail: AuditLogEntry[] = [
+    {
+      id: 'AUD-001',
+      timestamp: `${BASE_TODAY} 10:12`,
+      userId: 'USR-01',
+      userName: 'Rajiv Sharma',
+      userRole: 'Main Admin',
+      module: 'Orders',
+      action: 'Approved Order',
+      referenceNumber: salesOrders.find((o) => o.status === 'Approved')?.orderNumber || 'ORD-0016',
+      details: 'Order reviewed and approved for invoice generation.',
+    },
+    {
+      id: 'AUD-002',
+      timestamp: `${BASE_TODAY} 09:45`,
+      userId: 'USR-02',
+      userName: 'Meera Joshi',
+      userRole: 'Accounts Manager',
+      module: 'Invoices',
+      action: 'Generated Invoice',
+      referenceNumber: salesInvoices[0]?.invoiceNumber || 'INV-0001',
+      details: 'Converted approved order to GST Tax Invoice.',
+    },
+    {
+      id: 'AUD-003',
+      timestamp: `${addDaysISO(BASE_TODAY, -1)} 17:20`,
+      userId: 'USR-04',
+      userName: 'Rajesh Kulkarni',
+      userRole: 'Warehouse Manager',
+      module: 'Purchases',
+      action: 'Purchase Stock Inward',
+      referenceNumber: purchaseInvoices[purchaseInvoices.length - 1]?.billNumber || 'PUR-0018',
+      details: 'Recorded vendor purchase and increased product stock.',
+    },
+    {
+      id: 'AUD-004',
+      timestamp: `${addDaysISO(BASE_TODAY, -2)} 15:05`,
+      userId: 'USR-02',
+      userName: 'Meera Joshi',
+      userRole: 'Accounts Manager',
+      module: 'Surgical Guide',
+      action: 'Generated SG Invoice',
+      referenceNumber: surgicalGuides[0]?.invoiceNumber || 'INV-0016',
+      details: `Generated GST invoice for Surgical Guide ${surgicalGuides[0]?.guideNumber || 'SG-0001'}.`,
+    },
+  ]
+
+  const downloads: DownloadItem[] = [
+    {
+      id: 'DL-001',
+      fileName: `${salesInvoices[0]?.invoiceNumber || 'INV-0001'}.pdf`,
+      fileType: 'Invoice PDF',
+      generatedAt: `${BASE_TODAY} 09:46`,
+      generatedBy: 'Meera Joshi',
+      module: 'Invoices',
+      recordCount: 1,
+      downloadKind: 'invoice-pdf',
+      payload: salesInvoices[0]?.id || '',
+    },
+    {
+      id: 'DL-002',
+      fileName: 'fds-tally-vouchers-fy26-27.xml',
+      fileType: 'Tally XML',
+      generatedAt: `${addDaysISO(BASE_TODAY, -1)} 18:10`,
+      generatedBy: 'Meera Joshi',
+      module: 'Tally Reports / Exports',
+      recordCount: salesInvoices.length,
+      downloadKind: 'text',
+      payload: '',
+    },
+    {
+      id: 'DL-003',
+      fileName: 'fds-products-stock-summary.xlsx',
+      fileType: 'Excel Export',
+      generatedAt: `${addDaysISO(BASE_TODAY, -2)} 11:30`,
+      generatedBy: 'Rajesh Kulkarni',
+      module: 'Reports',
+      recordCount: products.length,
+      downloadKind: 'excel-json',
+      payload: JSON.stringify(
+        products.map((p) => ({
+          SKU: p.sku,
+          'Product Name': p.name,
+          'Product Group': p.category,
+          'Product Subgroup': p.productSubgroup || '-',
+          UOM: p.uom,
+          'Purchase Price': p.purchasePrice,
+          'Selling Price': p.sellingPrice,
+          'Available Stock': p.currentStock,
+        }))
+      ),
     },
   ]
 
   const notifications: AppNotification[] = [
     {
       id: 'NOTIF-1',
-      title: 'Expired & Near-Expiry Batches Detected',
-      message: '2 batches have expired and 6 batches expire within 90 days. FEFO dispatch lock is active.',
-      severity: 'warning',
+      title: 'Draft Orders Pending Approval',
+      message: `${salesOrders.filter((o) => o.status === 'Draft').length} orders and ${surgicalGuides.filter((g) => g.orderStatus === 'Draft').length} surgical guides are in Draft status.`,
+      severity: 'info',
       timestamp: '10 mins ago',
       read: false,
-      route: '/inventory/batches',
+      route: '/orders',
     },
     {
       id: 'NOTIF-2',
@@ -1669,43 +2253,142 @@ export function buildSeedState(): ERPState {
       severity: 'danger',
       timestamp: '35 mins ago',
       read: false,
-      route: '/inventory/stock',
+      route: '/products?tab=low',
     },
     {
       id: 'NOTIF-3',
       title: 'Overdue Customer Invoices',
-      message: 'Multiple B2B clinic invoices have crossed credit days. Review Ageing Summary.',
-      severity: 'danger',
+      message: 'Multiple B2B clinic invoices have crossed credit days.',
+      severity: 'warning',
       timestamp: '2 hours ago',
       read: false,
-      route: '/accounts/receivables',
+      route: '/invoices',
     },
     {
       id: 'NOTIF-4',
-      title: 'Demo Environment Ready',
-      message: 'Loaded 43 FDS products (13,257 units), 50 orders, 60 invoices & 40 receipts in local demo store.',
+      title: 'FDS ERP Demo Ready',
+      message: 'Loaded 43 FDS products (13,257 units), Orders (ORD), Surgical Guides (SG), Invoices (INV), Purchases, Credit/Debit Notes & Tally exports.',
       severity: 'success',
       timestamp: 'Today',
       read: true,
-      route: '/settings/company',
+      route: '/',
+    },
+  ]
+
+  const importFeeds: ImportFeedItem[] = [
+    {
+      id: 'IMP-0005',
+      importType: 'Surgical Guides',
+      uploadedFileName: 'sg-cases-batch-nov-validation.xlsx',
+      uploadedBy: 'Dr. Rajiv Sharma',
+      uploadedAt: `${BASE_TODAY} 11:20`,
+      totalRecords: 3,
+      successfulRecords: 3,
+      failedRecords: 0,
+      status: 'Completed',
+      moduleKey: 'surgicalGuides',
+      originalRows: [
+        { Date: BASE_TODAY, 'Customer Code': 'C-1001', 'Product Code': 'SGP-001', Amount: 5500, 'Courier Charges': 250 },
+        { Date: BASE_TODAY, 'Customer Code': 'C-1003', 'Product Code': 'SGP-002', Amount: 8500, 'Courier Charges': 250 },
+        { Date: BASE_TODAY, 'Customer Code': 'C-1005', 'Product Code': 'SGP-004', Amount: 18500, 'Courier Charges': 450 },
+      ],
+      successfulRows: [
+        { rowNumber: 2, status: 'valid', summaryLabel: 'C-1001 • SGP-001 • ₹5,750', raw: { Date: BASE_TODAY, 'Customer Code': 'C-1001', 'Product Code': 'SGP-001', Amount: 5500, 'Courier Charges': 250 } },
+        { rowNumber: 3, status: 'valid', summaryLabel: 'C-1003 • SGP-002 • ₹8,750', raw: { Date: BASE_TODAY, 'Customer Code': 'C-1003', 'Product Code': 'SGP-002', Amount: 8500, 'Courier Charges': 250 } },
+        { rowNumber: 4, status: 'valid', summaryLabel: 'C-1005 • SGP-004 • ₹18,950', raw: { Date: BASE_TODAY, 'Customer Code': 'C-1005', 'Product Code': 'SGP-004', Amount: 18500, 'Courier Charges': 450 } },
+      ],
+      failedRows: [],
+    },
+    {
+      id: 'IMP-0004',
+      importType: 'Orders',
+      uploadedFileName: 'b2b-orders-west-zone-validated.xlsx',
+      uploadedBy: 'Rohan Deshpande',
+      uploadedAt: `${addDaysISO(BASE_TODAY, -1)} 16:42`,
+      totalRecords: 4,
+      successfulRecords: 3,
+      failedRecords: 1,
+      status: 'Completed with Errors',
+      moduleKey: 'orders',
+      originalRows: [
+        { 'Customer Code': 'C-1001', SKU: 'FDS-IMP-001', Qty: 5, Rate: 3450, 'Order Date': addDaysISO(BASE_TODAY, -1) },
+        { 'Customer Code': 'C-1002', SKU: 'FDS-ABT-004', Qty: 10, Rate: 1450, 'Order Date': addDaysISO(BASE_TODAY, -1) },
+        { 'Customer Code': 'C-1004', SKU: 'FDS-GRF-034', Qty: 4, Rate: 2800, 'Order Date': addDaysISO(BASE_TODAY, -1) },
+        { 'Customer Code': 'C-9999', SKU: 'FDS-IMP-001', Qty: 2, Rate: 3450, 'Order Date': addDaysISO(BASE_TODAY, -1) },
+      ],
+      successfulRows: [
+        { rowNumber: 2, status: 'valid', summaryLabel: 'C-1001 • FDS-IMP-001 × 5', raw: { 'Customer Code': 'C-1001', SKU: 'FDS-IMP-001', Qty: 5, Rate: 3450 } },
+        { rowNumber: 3, status: 'valid', summaryLabel: 'C-1002 • FDS-ABT-004 × 10', raw: { 'Customer Code': 'C-1002', SKU: 'FDS-ABT-004', Qty: 10, Rate: 1450 } },
+        { rowNumber: 4, status: 'valid', summaryLabel: 'C-1004 • FDS-GRF-034 × 4', raw: { 'Customer Code': 'C-1004', SKU: 'FDS-GRF-034', Qty: 4, Rate: 2800 } },
+      ],
+      failedRows: [
+        { rowNumber: 5, status: 'invalid', reason: 'Customer Code "C-9999" does not exist in Customers master.', summaryLabel: 'C-9999 • FDS-IMP-001', raw: { 'Customer Code': 'C-9999', SKU: 'FDS-IMP-001', Qty: 2, Rate: 3450 } },
+      ],
+    },
+    {
+      id: 'IMP-0003',
+      importType: 'Products',
+      uploadedFileName: 'fds-stock-catalog-sync-validated.xlsx',
+      uploadedBy: 'Vikram Kulkarni',
+      uploadedAt: `${addDaysISO(BASE_TODAY, -3)} 10:15`,
+      totalRecords: 2,
+      successfulRecords: 2,
+      failedRecords: 0,
+      status: 'Completed',
+      moduleKey: 'products',
+      originalRows: [
+        { SKU: 'FDS-IMP-001', Name: 'Dental Implant Fixture', Group: 'Dental Implants', Subgroup: 'Implant Fixtures', Stock: 120 },
+        { SKU: 'FDS-GRF-034', Name: 'Freossi Bone Void Filler 0.5cc', Group: 'Bone Grafts', Subgroup: 'Bone Graft Granules', Stock: 85 },
+      ],
+      successfulRows: [
+        { rowNumber: 2, status: 'valid', summaryLabel: 'FDS-IMP-001 — Dental Implant Fixture', raw: { SKU: 'FDS-IMP-001', Name: 'Dental Implant Fixture', Stock: 120 } },
+        { rowNumber: 3, status: 'valid', summaryLabel: 'FDS-GRF-034 — Freossi Bone Void Filler 0.5cc', raw: { SKU: 'FDS-GRF-034', Name: 'Freossi Bone Void Filler 0.5cc', Stock: 85 } },
+      ],
+      failedRows: [],
+    },
+    {
+      id: 'IMP-0002',
+      importType: 'Customers',
+      uploadedFileName: 'pune-clinics-onboarding-validated.xlsx',
+      uploadedBy: 'Meera Nair',
+      uploadedAt: `${addDaysISO(BASE_TODAY, -5)} 14:05`,
+      totalRecords: 2,
+      successfulRecords: 0,
+      failedRecords: 2,
+      status: 'Failed',
+      moduleKey: 'customers',
+      originalRows: [
+        { Code: 'C-1001', 'Customer Name': 'Apex Implant & Prostho Center', GSTIN: '27AABCA1234A1Z5' },
+        { Code: 'C-1002', 'Customer Name': 'SmileCare Dental Studio', GSTIN: 'INVALID-GST' },
+      ],
+      successfulRows: [],
+      failedRows: [
+        { rowNumber: 2, status: 'duplicate', reason: 'Duplicate Customer Code "C-1001"', summaryLabel: 'C-1001 — Apex Implant & Prostho Center', raw: { Code: 'C-1001', 'Customer Name': 'Apex Implant & Prostho Center' } },
+        { rowNumber: 3, status: 'invalid', reason: 'Duplicate Customer Code "C-1002" & invalid GSTIN format', summaryLabel: 'C-1002 — SmileCare Dental Studio', raw: { Code: 'C-1002', 'Customer Name': 'SmileCare Dental Studio' } },
+      ],
     },
   ]
 
   return {
     products,
+    productGroups: INITIAL_PRODUCT_GROUPS,
+    productSubgroups: INITIAL_PRODUCT_SUBGROUPS,
+    surgicalGuideProducts: INITIAL_SURGICAL_GUIDE_PRODUCTS,
     customers,
     suppliers,
     warehouses: INITIAL_WAREHOUSES,
     batches,
     stockLedger: stockLedger.sort((a, b) => b.date.localeCompare(a.date)),
-    salesOrders: salesOrders.sort((a, b) => b.orderDate.localeCompare(a.orderDate)),
+    salesOrders: salesOrders.sort((a, b) => b.orderNumber.localeCompare(a.orderNumber)),
+    surgicalGuides: surgicalGuides.sort((a, b) => b.guideNumber.localeCompare(a.guideNumber)),
     quotations,
-    salesInvoices: salesInvoices.sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate)),
+    salesInvoices: salesInvoices.sort((a, b) => b.invoiceNumber.localeCompare(a.invoiceNumber)),
     salesReturns,
-    creditNotes,
+    creditNotes: creditNotes.sort((a, b) => b.creditNoteNumber.localeCompare(a.creditNoteNumber)),
+    debitNotes: debitNotes.sort((a, b) => b.debitNoteNumber.localeCompare(a.debitNoteNumber)),
     purchaseOrders,
     grns,
-    purchaseInvoices: purchaseInvoices.sort((a, b) => b.billDate.localeCompare(a.billDate)),
+    purchaseInvoices: purchaseInvoices.sort((a, b) => b.billNumber.localeCompare(a.billNumber)),
     purchaseReturns,
     receipts: receipts.sort((a, b) => b.date.localeCompare(a.date)),
     supplierPayments,
@@ -1715,8 +2398,18 @@ export function buildSeedState(): ERPState {
     channelPriceOverrides: INITIAL_CHANNEL_PRICE_OVERRIDES,
     expenses,
     companySettings: INITIAL_COMPANY_SETTINGS,
+    bankAccounts: INITIAL_BANK_ACCOUNTS,
     users,
     roles: INITIAL_ROLES,
+    activeUserId: 'USR-01',
+    authSession: {
+      authenticated: false,
+      portal: null,
+      userId: null,
+    },
+    auditTrail,
+    importFeeds,
+    downloads,
     notifications,
   }
 }

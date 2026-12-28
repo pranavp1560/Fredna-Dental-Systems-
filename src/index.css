@@ -4,24 +4,64 @@
 
 @layer base {
   :root {
-    --background: 210 40% 98%;
-    --foreground: 222 47% 11%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-    --primary: 222 65% 22%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 214 32% 91%;
-    --secondary-foreground: 222 47% 11%;
-    --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
-    --accent: 221 83% 53%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 84% 60%;
+    /* =====================================================================
+     * FDS — Fredna Dental Systems Official Brand Design Tokens
+     * Centralized single source of truth for colors, surfaces & elevation.
+     * ===================================================================== */
+    --brand-blue: #176FA5;
+    --brand-blue-hover: #135D8A;
+    --brand-blue-dark: #0F4B70;
+    --brand-blue-darker: #0C3D5C;
+    --brand-blue-light: #F0F6FA;
+    --brand-blue-tint: #E1EEF6;
+    --brand-blue-border: #C3DCEB;
+
+    --brand-green: #80C34A;
+    --brand-green-hover: #6DAE3A;
+    --brand-green-action: #4F8824;
+    --brand-green-action-hover: #41721C;
+    --brand-green-dark: #3E6E1A;
+    --brand-green-light: #F3F9ED;
+    --brand-green-tint: #E5F2D7;
+    --brand-green-border: #CBE4B2;
+
+    --brand-bg: #F5F8FA;
+    --brand-surface: #FFFFFF;
+    --brand-surface-subtle: #EDF2F6;
+    --brand-text: #263746;
+    --brand-text-secondary: #718096;
+    --brand-border: #E5EBF0;
+    --brand-border-strong: #D0DBE3;
+
+    /* RGB channels for Tailwind opacity utilities where needed */
+    --brand-blue-rgb: 23 111 165;
+    --brand-green-rgb: 128 195 74;
+
+    /* Semantic UI Tokens (HSL) */
+    --background: 204 33% 97%;           /* #F5F8FA */
+    --foreground: 208 30% 21%;           /* #263746 */
+    --card: 0 0% 100%;                   /* #FFFFFF */
+    --card-foreground: 208 30% 21%;      /* #263746 */
+    --primary: 203 76% 37%;              /* #176FA5 */
+    --primary-foreground: 0 0% 100%;     /* #FFFFFF */
+    --secondary: 93 50% 53%;             /* #80C34A */
+    --secondary-foreground: 0 0% 100%;   /* #FFFFFF */
+    --muted: 207 32% 95%;                /* #EDF2F6 */
+    --muted-foreground: 215 16% 52%;     /* #718096 */
+    --accent: 203 76% 37%;               /* #176FA5 */
+    --accent-foreground: 0 0% 100%;      /* #FFFFFF */
+    --destructive: 0 74% 48%;
     --destructive-foreground: 0 0% 100%;
-    --border: 214 32% 91%;
-    --input: 214 32% 88%;
-    --ring: 221 83% 53%;
+    --border: 207 28% 92%;               /* #E5EBF0 */
+    --input: 205 27% 85%;                /* #D0DBE3 */
+    --ring: 203 76% 37%;                 /* #176FA5 */
     --radius: 0.5rem;
+
+    /* Elevation shadows */
+    --shadow-2xs: 0 1px 2px 0 rgba(38, 55, 70, 0.04);
+    --shadow-xs: 0 1px 3px 0 rgba(38, 55, 70, 0.05), 0 1px 2px -1px rgba(38, 55, 70, 0.04);
+    --shadow-card: 0 1px 3px 0 rgba(38, 55, 70, 0.06), 0 1px 2px -1px rgba(38, 55, 70, 0.03);
+    --shadow-card-hover: 0 4px 12px -2px rgba(23, 111, 165, 0.1), 0 2px 4px -2px rgba(38, 55, 70, 0.05);
   }
 
   * {
@@ -29,8 +69,15 @@
   }
 
   body {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: var(--brand-bg);
+    color: var(--brand-text);
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     font-feature-settings: "tnum" on, "cv02" on;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--brand-blue);
   }
 }
 
@@ -38,7 +85,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom thin scrollbars for ERP tables & sidebar */
+/* Custom thin scrollbars harmonized with FDS neutral palette */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -47,11 +94,16 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #D0DBE3;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #94A3B4;
+}
+
+/* Subtle FDS top accent stripe (used on login card / printable documents) */
+.fds-accent-bar {
+  background: linear-gradient(90deg, var(--brand-blue) 0%, var(--brand-blue) 70%, var(--brand-green) 70%, var(--brand-green) 100%);
 }
 
 /* Print Styles — Hide app chrome, print exact A4 or Thermal invoice/report */

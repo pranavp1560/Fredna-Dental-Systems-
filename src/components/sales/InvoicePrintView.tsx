@@ -1,15 +1,17 @@
 import type { CompanySettings, Customer, SalesInvoice } from '@/types/erp'
 import { formatDate, formatINR, numberToWordsINR } from '@/lib/formatters'
 import { getInvoiceOutstanding } from '@/lib/erp-engine'
+import { BrandLogo } from '@/components/shared/BrandLogo'
 
 interface InvoicePrintViewProps {
   invoice: SalesInvoice
   customer?: Customer
   company: CompanySettings
   format: 'a4' | 'thermal'
+  pageBreakAfter?: boolean
 }
 
-export function InvoicePrintView({ invoice, customer, company, format }: InvoicePrintViewProps) {
+export function InvoicePrintView({ invoice, customer, company, format, pageBreakAfter = false }: InvoicePrintViewProps) {
   const isInterState = invoice.igstTotal > 0
   const outstanding = getInvoiceOutstanding(invoice)
   const totalQty = invoice.items.reduce((sum, it) => sum + it.qty, 0)
@@ -18,7 +20,10 @@ export function InvoicePrintView({ invoice, customer, company, format }: Invoice
     return (
       <div className="thermal-print-container mx-auto w-[320px] rounded border border-slate-300 bg-white p-4 font-mono text-[11px] text-slate-900 shadow-sm">
         <div className="border-b border-dashed border-slate-400 pb-2 text-center">
-          <div className="text-sm font-bold">{company.companyName}</div>
+          <div className="mb-1 flex justify-center">
+            <BrandLogo size="sm" />
+          </div>
+          <div className="text-sm font-bold text-brand-text">{company.companyName}</div>
           <div className="text-[10px]">{company.address}, {company.city}</div>
           <div className="text-[10px]">GSTIN: {company.gstin}</div>
           <div className="mt-1 font-bold uppercase tracking-wider">*** GST TAX INVOICE (DEMO) ***</div>
@@ -105,31 +110,42 @@ export function InvoicePrintView({ invoice, customer, company, format }: Invoice
 
   // Standard A4 GST Tax Invoice (210mm x 297mm)
   return (
-    <div className="print-container mx-auto w-full max-w-[210mm] rounded-md border border-slate-300 bg-white p-5 text-slate-900 shadow-sm print:p-0">
+    <div
+      className={`print-container mx-auto w-full max-w-[210mm] rounded-md border border-slate-300 bg-white p-5 text-slate-900 shadow-sm print:p-0 ${pageBreakAfter ? 'print:break-after-page' : ''}`}
+    >
       {/* Top Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b-2 border-navy-900 pb-2.5">
-        <div className="flex items-start gap-2.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-base font-bold text-white">
-            FD
-          </div>
-          <div>
-            <h2 className="text-base font-bold tracking-tight text-navy-900">{company.companyName}</h2>
-            <p className="text-[11px] text-slate-600">
-              {company.address}, {company.city}, {company.state} - {company.pincode}
+      <div className="flex flex-nowrap items-start justify-between gap-4 border-b-2 border-brand-blue pb-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+          <BrandLogo size="lg" className="max-w-[96px]" />
+          <div className="min-w-0 border-l border-brand-border pl-3">
+            <h2 className="text-base font-bold tracking-tight text-brand-blue">{company.companyName}</h2>
+            <p className="text-[11px] leading-snug text-slate-600">
+              {[company.address, company.city, company.state].filter(Boolean).join(', ')}
+              {company.pincode ? ` - ${company.pincode}` : ''}
             </p>
             <p className="text-[11px] text-slate-600">
-              <strong>GSTIN:</strong> {company.gstin} &nbsp;|&nbsp; <strong>DL No:</strong> {company.drugLicenseNo}
+              <strong>GSTIN:</strong> {company.gstin || '-'}
+              {company.drugLicenseNo ? (
+                <>
+                  {' '}
+                  &nbsp;|&nbsp; <strong>DL No:</strong> {company.drugLicenseNo}
+                </>
+              ) : null}
             </p>
-            <p className="text-[11px] text-slate-600">
-              Ph: {company.phone} &nbsp;|&nbsp; Email: {company.email}
-            </p>
+            {(company.phone || company.email) && (
+              <p className="text-[11px] text-slate-600">
+                {company.phone ? `Ph: ${company.phone}` : ''}
+                {company.phone && company.email ? ' \u00A0|\u00A0 ' : ''}
+                {company.email ? `Email: ${company.email}` : ''}
+              </p>
+            )}
           </div>
         </div>
-        <div className="text-right">
+        <div className="shrink-0 whitespace-nowrap text-right">
           <div className="inline-block rounded bg-navy-900 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white">
             GST Tax Invoice
           </div>
-          <div className="mt-0.5 text-[9.5px] font-semibold text-amber-700">A4 PRINT FORMAT • DEMO COPY</div>
+          <div className="mt-0.5 text-[9.5px] font-semibold text-amber-700">A4 PRINT FORMAT</div>
           <div className="mt-1.5 text-[11px] leading-snug">
             <div>
               <span className="text-slate-500">Invoice No: </span>
@@ -185,8 +201,113 @@ export function InvoicePrintView({ invoice, customer, company, format }: Invoice
         </div>
       </div>
 
-      {/* Items Table */}
+      {/* Items Table or Surgical Guide Clinical Table */}
       <div className="mt-2.5 overflow-x-auto">
+        {invoice.surgicalGuideDetails && invoice.items.length === 0 ? (() => {
+          const sg = invoice.surgicalGuideDetails
+          const courierAmt = Number(sg.courierCharges || 0)
+          const baseAmt = Number(sg.baseAmount ?? Math.max(0, invoice.taxableAmount - courierAmt))
+          const taxTotal = invoice.cgstTotal + invoice.sgstTotal + invoice.igstTotal
+          const baseShare = invoice.taxableAmount > 0 ? baseAmt / invoice.taxableAmount : 1
+          const baseIgst = isInterState ? Number((invoice.igstTotal * baseShare).toFixed(2)) : 0
+          const baseCgst = !isInterState ? Number((invoice.cgstTotal * baseShare).toFixed(2)) : 0
+          const baseSgst = !isInterState ? Number((invoice.sgstTotal * baseShare).toFixed(2)) : 0
+          const courierIgst = isInterState ? Number((invoice.igstTotal - baseIgst).toFixed(2)) : 0
+          const courierCgst = !isInterState ? Number((invoice.cgstTotal - baseCgst).toFixed(2)) : 0
+          const courierSgst = !isInterState ? Number((invoice.sgstTotal - baseSgst).toFixed(2)) : 0
+          return (
+          <table className="w-full border-collapse border border-slate-300 text-[10.5px]">
+            <thead>
+              <tr className="bg-navy-900 text-white">
+                <th className="border border-slate-300 px-2 py-1.5 text-left">Description & Case Details</th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">Patient & Doctor</th>
+                <th className="border border-slate-300 px-2 py-1.5 text-center">Arch / Sites</th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">Implant System</th>
+                <th className="border border-slate-300 px-2 py-1.5 text-right">Amount</th>
+                {taxTotal > 0 && (isInterState ? (
+                  <th className="border border-slate-300 px-2 py-1.5 text-right">IGST</th>
+                ) : (
+                  <>
+                    <th className="border border-slate-300 px-2 py-1.5 text-right">CGST</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-right">SGST</th>
+                  </>
+                ))}
+                <th className="border border-slate-300 px-2 py-1.5 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="border border-slate-200 px-2 py-2">
+                  <div className="font-semibold text-slate-900">
+                    {sg.productDescription || sg.caseType}
+                  </div>
+                  <div className="text-[9.5px] text-slate-500">
+                    Guide Ref: {invoice.sourceNumber || invoice.orderReference}
+                    {sg.hsnCode ? ` • HSN: ${sg.hsnCode}` : ''}
+                    {sg.scanReference ? ` • Scan: ${sg.scanReference}` : ''}
+                  </div>
+                </td>
+                <td className="border border-slate-200 px-2 py-2">
+                  <div className="font-medium text-slate-900">{sg.patientName || '—'}</div>
+                  <div className="text-[9.5px] text-slate-500">Doctor: {sg.doctorName || '—'}</div>
+                </td>
+                <td className="border border-slate-200 px-2 py-2 text-center">
+                  <div>{sg.archType}</div>
+                  <div className="text-[9.5px] text-slate-500">{sg.teethCount} Implant Sites</div>
+                </td>
+                <td className="border border-slate-200 px-2 py-2">{sg.implantSystem}</td>
+                <td className="border border-slate-200 px-2 py-2 text-right tabular-nums">
+                  {baseAmt.toFixed(2)}
+                </td>
+                {taxTotal > 0 && (isInterState ? (
+                  <td className="border border-slate-200 px-2 py-2 text-right tabular-nums">
+                    {baseIgst.toFixed(2)}
+                  </td>
+                ) : (
+                  <>
+                    <td className="border border-slate-200 px-2 py-2 text-right tabular-nums">
+                      {baseCgst.toFixed(2)}
+                    </td>
+                    <td className="border border-slate-200 px-2 py-2 text-right tabular-nums">
+                      {baseSgst.toFixed(2)}
+                    </td>
+                  </>
+                ))}
+                <td className="border border-slate-200 px-2 py-2 text-right font-semibold tabular-nums">
+                  {(baseAmt + baseIgst + baseCgst + baseSgst).toFixed(2)}
+                </td>
+              </tr>
+              {courierAmt > 0 && (
+                <tr className="bg-slate-50">
+                  <td className="border border-slate-200 px-2 py-1.5 font-medium text-slate-800" colSpan={4}>
+                    Courier / Dispatch Charges
+                  </td>
+                  <td className="border border-slate-200 px-2 py-1.5 text-right tabular-nums">
+                    {courierAmt.toFixed(2)}
+                  </td>
+                  {taxTotal > 0 && (isInterState ? (
+                    <td className="border border-slate-200 px-2 py-1.5 text-right tabular-nums">
+                      {courierIgst.toFixed(2)}
+                    </td>
+                  ) : (
+                    <>
+                      <td className="border border-slate-200 px-2 py-1.5 text-right tabular-nums">
+                        {courierCgst.toFixed(2)}
+                      </td>
+                      <td className="border border-slate-200 px-2 py-1.5 text-right tabular-nums">
+                        {courierSgst.toFixed(2)}
+                      </td>
+                    </>
+                  ))}
+                  <td className="border border-slate-200 px-2 py-1.5 text-right font-semibold tabular-nums">
+                    {(courierAmt + courierIgst + courierCgst + courierSgst).toFixed(2)}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          )
+        })() : (
         <table className="w-full border-collapse border border-slate-300 text-[10.5px]">
           <thead>
             <tr className="bg-navy-900 text-white">
@@ -210,7 +331,7 @@ export function InvoicePrintView({ invoice, customer, company, format }: Invoice
           </thead>
           <tbody>
             {invoice.items.map((it, idx) => (
-              <tr key={it.id} className={idx % 2 === 1 ? 'bg-slate-50' : ''}>
+              <tr key={it.id || `${it.sku}-${idx}`} className={idx % 2 === 1 ? 'bg-slate-50' : ''}>
                 <td className="border border-slate-200 px-1.5 py-1 text-center tabular-nums">{idx + 1}</td>
                 <td className="border border-slate-200 px-1.5 py-1">
                   <div className="font-semibold text-slate-900 leading-tight">{it.productName}</div>
@@ -281,6 +402,7 @@ export function InvoicePrintView({ invoice, customer, company, format }: Invoice
             </tr>
           </tfoot>
         </table>
+        )}
       </div>
 
       {/* Footer Totals & Bank Details */}
@@ -292,7 +414,7 @@ export function InvoicePrintView({ invoice, customer, company, format }: Invoice
           </div>
 
           <div className="rounded border border-slate-300 p-2 text-[10.5px]">
-            <div className="font-bold text-slate-800">Company Bank Details (Demo Placeholder)</div>
+            <div className="font-bold text-slate-800">Company Bank Details</div>
             <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 text-slate-600">
               <div>Bank: <strong>{company.bankName}</strong></div>
               <div>A/C No: <strong className="font-mono">{company.bankAccountNo}</strong></div>
@@ -303,34 +425,63 @@ export function InvoicePrintView({ invoice, customer, company, format }: Invoice
         </div>
 
         <div className="sm:col-span-5 print:col-span-5 rounded border border-slate-300 p-2.5 space-y-1">
-          <div className="flex justify-between">
-            <span className="text-slate-600">Subtotal</span>
-            <span className="tabular-nums">{formatINR(invoice.subtotal)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-slate-600">Total Discount</span>
-            <span className="tabular-nums text-emerald-700">- {formatINR(invoice.totalDiscount)}</span>
-          </div>
+          {invoice.surgicalGuideDetails && invoice.items.length === 0 ? (
+            <>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Surgical Guide Amount</span>
+                <span className="tabular-nums">
+                  {formatINR(
+                    Number(
+                      invoice.surgicalGuideDetails.baseAmount ??
+                        Math.max(0, invoice.taxableAmount - Number(invoice.surgicalGuideDetails.courierCharges || 0))
+                    )
+                  )}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Courier Charges</span>
+                <span className="tabular-nums">{formatINR(Number(invoice.surgicalGuideDetails.courierCharges || 0))}</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Subtotal</span>
+                <span className="tabular-nums">{formatINR(invoice.subtotal)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Total Discount</span>
+                <span className="tabular-nums text-emerald-700">- {formatINR(invoice.totalDiscount)}</span>
+              </div>
+            </>
+          )}
           <div className="flex justify-between border-t border-slate-100 pt-1">
             <span className="font-medium">Taxable Amount</span>
             <span className="font-semibold tabular-nums">{formatINR(invoice.taxableAmount)}</span>
           </div>
-          {isInterState ? (
-            <div className="flex justify-between">
-              <span className="text-slate-600">IGST</span>
-              <span className="tabular-nums">{formatINR(invoice.igstTotal)}</span>
-            </div>
+          {invoice.cgstTotal + invoice.sgstTotal + invoice.igstTotal > 0 ? (
+            isInterState ? (
+              <div className="flex justify-between">
+                <span className="text-slate-600">IGST</span>
+                <span className="tabular-nums">{formatINR(invoice.igstTotal)}</span>
+              </div>
+            ) : (
+              <>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">CGST</span>
+                  <span className="tabular-nums">{formatINR(invoice.cgstTotal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600">SGST</span>
+                  <span className="tabular-nums">{formatINR(invoice.sgstTotal)}</span>
+                </div>
+              </>
+            )
           ) : (
-            <>
-              <div className="flex justify-between">
-                <span className="text-slate-600">CGST</span>
-                <span className="tabular-nums">{formatINR(invoice.cgstTotal)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600">SGST</span>
-                <span className="tabular-nums">{formatINR(invoice.sgstTotal)}</span>
-              </div>
-            </>
+            <div className="flex justify-between text-slate-500">
+              <span>GST</span>
+              <span>Not Applied (₹0.00)</span>
+            </div>
           )}
           <div className="flex justify-between">
             <span className="text-slate-600">Round Off</span>

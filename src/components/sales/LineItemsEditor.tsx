@@ -12,6 +12,7 @@ interface LineItemsEditorProps {
   companyStateCode: string
   partyStateCode: string
   usePurchasePrice?: boolean
+  includeGst?: boolean
 }
 
 export function LineItemsEditor({
@@ -21,6 +22,7 @@ export function LineItemsEditor({
   companyStateCode,
   partyStateCode,
   usePurchasePrice = false,
+  includeGst = true,
 }: LineItemsEditorProps) {
   const productMap = new Map(products.map((p) => [p.id, p]))
 
@@ -34,6 +36,7 @@ export function LineItemsEditor({
         qty: 1,
         rate: usePurchasePrice ? prod.purchasePrice : prod.sellingPrice,
         discountPercent: 0,
+        includeGst,
       },
       companyStateCode,
       partyStateCode
@@ -62,6 +65,7 @@ export function LineItemsEditor({
         qty: patch.qty ?? current.qty,
         rate: nextRate,
         discountPercent: patch.discountPercent ?? current.discountPercent,
+        includeGst,
       },
       companyStateCode,
       partyStateCode
@@ -82,7 +86,7 @@ export function LineItemsEditor({
     <div className="space-y-2.5">
       <div className="flex items-center justify-between">
         <span className="text-xs font-semibold text-slate-800">
-          Line Items ({isInterState ? 'Inter-State IGST' : 'Intra-State CGST + SGST'})
+          Line Items ({includeGst ? (isInterState ? 'Inter-State IGST' : 'Intra-State CGST + SGST') : 'GST Excluded'})
         </span>
         <Button type="button" size="sm" variant="outline" onClick={addRow}>
           <Plus className="h-3.5 w-3.5" /> Add Product Line

@@ -20,6 +20,9 @@ interface DataTableProps<T> {
   emptyMessage?: string
   onRowClick?: (row: T) => void
   compact?: boolean
+  selectable?: boolean
+  selectedKeys?: Set<string>
+  onSelectionChange?: (nextSelected: Set<string>) => void
 }
 
 export function DataTable<T>({
@@ -30,6 +33,9 @@ export function DataTable<T>({
   emptyMessage = 'No matching records found.',
   onRowClick,
   compact = false,
+  selectable = false,
+  selectedKeys,
+  onSelectionChange,
 }: DataTableProps<T>) {
   const [sortKey, setSortKey] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
@@ -56,6 +62,30 @@ export function DataTable<T>({
   const safePage = Math.min(page, totalPages)
   const pagedData = sortedData.slice((safePage - 1) * pageSize, safePage * pageSize)
 
+  const allPageSelected =
+    selectable &&
+    pagedData.length > 0 &&
+    pagedData.every((row) => selectedKeys?.has(keyExtractor(row)))
+
+  const toggleAllOnPage = () => {
+    if (!onSelectionChange) return
+    const next = new Set(selectedKeys || [])
+    if (allPageSelected) {
+      pagedData.forEach((r) => next.delete(keyExtractor(r)))
+    } else {
+      pagedData.forEach((r) => next.add(keyExtractor(r)))
+    }
+    onSelectionChange(next)
+  }
+
+  const toggleRow = (key: string) => {
+    if (!onSelectionChange) return
+    const next = new Set(selectedKeys || [])
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    onSelectionChange(next)
+  }
+
   const handleSort = (key: string, sortable: boolean) => {
     if (!sortable) return
     if (sortKey === key) {
@@ -68,11 +98,22 @@ export function DataTable<T>({
   }
 
   return (
-    <div className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white">
+    <div className="w-full overflow-hidden rounded-lg border border-brand-border bg-brand-surface shadow-card">
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 bg-slate-50/90 text-slate-600">
+            <tr className="border-b border-brand-border bg-brand-bg text-brand-text-secondary">
+              {selectable && (
+                <th className="w-10 px-3 py-2.5 text-center">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(allPageSelected)}
+                    onChange={toggleAllOnPage}
+                    aria-label="Select all rows on page"
+                    className="rounded border-brand-border-strong text-brand-blue"
+                  />
+                </th>
+              )}
               {columns.map((col) => {
                 const sortable = Boolean(col.sortValue)
                 return (
@@ -84,7 +125,7 @@ export function DataTable<T>({
                       compact ? 'px-2.5 py-2' : 'px-3.5 py-2.5',
                       col.align === 'right' && 'text-right',
                       col.align === 'center' && 'text-center',
-                      sortable && 'cursor-pointer select-none hover:bg-slate-100/80',
+                      sortable && 'cursor-pointer select-none hover:bg-brand-blue-light/60 hover:text-brand-blue',
                       col.className
                     )}
                   >
@@ -93,12 +134,12 @@ export function DataTable<T>({
                       {sortable &&
                         (sortKey === col.key ? (
                           sortDir === 'asc' ? (
-                            <ArrowUp className="h-3 w-3 text-blue-600" />
+                            <ArrowUp className="h-3 w-3 text-brand-blue" />
                           ) : (
-                            <ArrowDown className="h-3 w-3 text-blue-600" />
+                            <ArrowDown className="h-3 w-3 text-brand-blue" />
                           )
                         ) : (
-                          <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                          <ArrowUpDown className="h-3 w-3 text-brand-text-secondary/70" />
                         ))}
                     </span>
                   </th>
@@ -106,28 +147,46 @@ export function DataTable<T>({
               })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-brand-border/70">
             {pagedData.length === 0 ? (
               <tr>
-                <td colSpan={columns.length} className="px-4 py-10 text-center text-sm text-slate-500">
+                <td colSpan={columns.length + (selectable ? 1 : 0)} className="px-4 py-10 text-center text-sm text-brand-text-secondary">
                   {emptyMessage}
                 </td>
               </tr>
             ) : (
-              pagedData.map((row) => (
+              pagedData.map((row) => {
+                const rowKey = keyExtractor(row)
+                const isSelected = Boolean(selectedKeys?.has(rowKey))
+                return (
                 <tr
-                  key={keyExtractor(row)}
+                  key={rowKey}
                   onClick={() => onRowClick?.(row)}
                   className={cn(
-                    'transition-colors hover:bg-blue-50/40',
+                    'transition-colors hover:bg-brand-blue-light/55',
+                    isSelected && 'bg-brand-blue-light/85',
                     onRowClick && 'cursor-pointer'
                   )}
                 >
+                  {selectable && (
+                    <td
+                      className="w-10 px-3 py-2.5 text-center"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleRow(rowKey)}
+                        aria-label="Select row"
+                        className="rounded border-brand-border-strong text-brand-blue"
+                      />
+                    </td>
+                  )}
                   {columns.map((col) => (
                     <td
                       key={col.key}
                       className={cn(
-                        'align-middle text-slate-700',
+                        'align-middle text-brand-text',
                         compact ? 'px-2.5 py-2' : 'px-3.5 py-2.5',
                         col.align === 'right' && 'text-right tabular-nums',
                         col.align === 'center' && 'text-center',
@@ -138,17 +197,17 @@ export function DataTable<T>({
                     </td>
                   ))}
                 </tr>
-              ))
+              )})
             )}
           </tbody>
         </table>
       </div>
 
       {sortedData.length > pageSize && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs text-slate-600 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-brand-border bg-brand-bg/80 px-3.5 py-2 text-xs text-brand-text-secondary no-print">
           <span>
             Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sortedData.length)} of{' '}
-            <strong className="text-slate-900">{sortedData.length}</strong> records
+            <strong className="text-brand-text">{sortedData.length}</strong> records
           </span>
           <div className="flex items-center gap-1.5">
             <Button
@@ -159,7 +218,7 @@ export function DataTable<T>({
             >
               <ChevronLeft className="h-3.5 w-3.5" /> Prev
             </Button>
-            <span className="px-2 font-medium text-slate-800">
+            <span className="px-2 font-medium text-brand-text">
               Page {safePage} / {totalPages}
             </span>
             <Button

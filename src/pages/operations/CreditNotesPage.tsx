@@ -1,0 +1,213 @@
+import React, { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Download, Plus, Printer, Search, Upload } from 'lucide-react'
+import { useERP } from '@/store/ERPContext'
+import { formatDate, formatINR, toISODate } from '@/lib/formatters'
+import { exportToExcel } from '@/lib/export-utils'
+import type { CreditNote } from '@/types/erp'
+import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
+import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input, Select } from '@/components/ui/input'
+
+export function CreditNotesPage() {
+  const navigate = useNavigate()
+  const { state, can, recordDownload, notify } = useERP()
+
+  const [search, setSearch] = useState('')
+  const [kindFilter, setKindFilter] = useState('ALL')
+  const [viewing, setViewing] = useState<CreditNote | null>(null)
+
+  const customerMap = useMemo(() => new Map(state.customers.map((c) => [c.id, c])), [state.customers])
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return state.creditNotes.filter((c) => {
+      if (kindFilter !== 'ALL' && c.noteKind !== kindFilter) return false
+      if (!q) return true
+      const cname = customerMap.get(c.customerId)?.name.toLowerCase() || ''
+      return (
+        c.creditNoteNumber.toLowerCase().includes(q) ||
+        cname.includes(q) ||
+        (c.invoiceNumber?.toLowerCase().includes(q) ?? false) ||
+        c.reason.toLowerCase().includes(q)
+      )
+    })
+  }, [state.creditNotes, kindFilter, search, customerMap])
+
+  const handleDownload = () => {
+    const rows = filtered.map((c) => ({
+      'Credit Note #': c.creditNoteNumber,
+      Date: c.date,
+      Customer: customerMap.get(c.customerId)?.name || '',
+      Type: c.noteKind,
+      'Affects Inventory': c.affectsInventory ? 'Yes (Stock +)' : 'No',
+      'Invoice Ref': c.invoiceNumber || '-',
+      Reason: c.reason,
+      Total: c.totalAmount,
+      Status: c.status,
+    }))
+    const fname = `fds-credit-notes-${toISODate()}`
+    exportToExcel(rows, fname, 'CreditNotes')
+    recordDownload({
+      fileName: `${fname}.xlsx`,
+      fileType: 'Excel Export',
+      module: 'Credit Note',
+      recordCount: rows.length,
+      downloadKind: 'excel-json',
+      payload: JSON.stringify({ rows, sheetName: 'CreditNotes' }),
+    })
+    notify('Exported Credit Notes', `${rows.length} credit notes exported.`)
+  }
+
+  const columns: ColumnDef<CreditNote>[] = [
+    { key: 'cn', header: 'Credit Note #', sortValue: (c) => c.creditNoteNumber, render: (c) => <span className="font-mono font-semibold text-navy-900">{c.creditNoteNumber}</span> },
+    { key: 'date', header: 'Date', sortValue: (c) => c.date, render: (c) => formatDate(c.date) },
+    { key: 'cust', header: 'Customer', render: (c) => customerMap.get(c.customerId)?.name || '-' },
+    { key: 'kind', header: 'Type', render: (c) => <StatusBadge status={c.noteKind} /> },
+    {
+      key: 'stk',
+      header: 'Inventory Impact',
+      render: (c) =>
+        c.affectsInventory ? (
+          <span className="text-xs font-semibold text-emerald-700">+ Stock Restored</span>
+        ) : (
+          <span className="text-xs text-slate-500">Financial Only</span>
+        ),
+    },
+    { key: 'inv', header: 'Invoice Ref', render: (c) => <span className="font-mono">{c.invoiceNumber || '-'}</span> },
+    { key: 'tot', header: 'Total', align: 'right', render: (c) => <span className="font-semibold">{formatINR(c.totalAmount)}</span> },
+    { key: 'st', header: 'Status', render: (c) => <StatusBadge status={c.status} /> },
+  ]
+
+  return (
+    <>
+      {viewing && (
+        <div className="hidden print-only p-6">
+          <div className="flex justify-between border-b-2 border-navy-900 pb-3">
+            <div>
+              <h2 className="text-lg font-bold text-navy-900">{state.companySettings.companyName}</h2>
+              <p className="text-xs text-slate-600">GSTIN: {state.companySettings.gstin}</p>
+            </div>
+            <div className="text-right">
+              <div className="text-sm font-bold uppercase">Credit Note</div>
+              <div className="font-mono text-xs">{viewing.creditNoteNumber}</div>
+              <div className="text-xs">{formatDate(viewing.date)}</div>
+            </div>
+          </div>
+          <div className="my-4 text-xs">
+            <div><strong>Customer:</strong> {customerMap.get(viewing.customerId)?.name}</div>
+            <div><strong>Type:</strong> {viewing.noteKind} ({viewing.affectsInventory ? 'Goods Returned to Stock' : 'Financial Only'})</div>
+            <div><strong>Reason:</strong> {viewing.reason}</div>
+          </div>
+          <div className="border-t pt-3 text-right text-sm font-bold">
+            Total Credit Value: {formatINR(viewing.totalAmount)}
+          </div>
+        </div>
+      )}
+
+      <div className="no-print space-y-4">
+        <PageHeader
+          title="Credit Notes"
+          subtitle="Accepted goods returns automatically increase stock; financial-only credit notes adjust customer balances without changing stock"
+          actions={
+            <>
+              {can('creditNotes', 'import') && (
+                <Button variant="outline" size="sm" onClick={() => navigate('/credit-notes/import')}>
+                  <Upload className="h-3.5 w-3.5" /> Import Excel
+                </Button>
+              )}
+              {can('creditNotes', 'export') && (
+                <Button variant="outline" size="sm" onClick={handleDownload}>
+                  <Download className="h-3.5 w-3.5" /> Download Excel
+                </Button>
+              )}
+              {can('creditNotes', 'add') && (
+                <Button variant="accent" size="sm" onClick={() => navigate('/credit-notes/new')}>
+                  <Plus className="h-3.5 w-3.5" /> Add Credit Note
+                </Button>
+              )}
+            </>
+          }
+        />
+
+        <div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-white p-3">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search CN #, customer, invoice ref or reason..."
+              className="pl-8"
+            />
+          </div>
+          <Select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)} className="w-52">
+            <option value="ALL">All Credit Note Types</option>
+            <option value="Goods Return">Goods Return (Stock +)</option>
+            <option value="Financial Adjustment">Financial Adjustment</option>
+          </Select>
+        </div>
+
+        <DataTable data={filtered} columns={columns} keyExtractor={(c) => c.id} onRowClick={(c) => setViewing(c)} />
+      </div>
+
+      {/* Details Modal */}
+      <Dialog open={Boolean(viewing)} onOpenChange={(o) => !o && setViewing(null)}>
+        <DialogContent className="max-w-lg">
+          {viewing && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <span>{viewing.creditNoteNumber}</span>
+                  <StatusBadge status={viewing.noteKind} />
+                </DialogTitle>
+                <DialogDescription>
+                  {customerMap.get(viewing.customerId)?.name} • {formatDate(viewing.date)}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3 text-xs">
+                <div className="space-y-1 rounded border bg-slate-50 p-3">
+                  <div><strong>Stock Impact:</strong> {viewing.affectsInventory ? 'Accepted Goods Return (+ Stock Increased)' : 'Financial Adjustment Only (No Stock Change)'}</div>
+                  <div><strong>Linked Invoice:</strong> {viewing.invoiceNumber || '-'}</div>
+                  <div><strong>Reason:</strong> {viewing.reason}</div>
+                </div>
+                {viewing.items && viewing.items.length > 0 && (
+                  <div className="rounded border">
+                    <table className="w-full text-xs">
+                      <thead className="border-b bg-slate-50">
+                        <tr>
+                          <th className="p-2 text-left">Returned Product</th>
+                          <th className="p-2 text-right">Qty</th>
+                          <th className="p-2 text-right">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {viewing.items.map((it) => (
+                          <tr key={it.id}>
+                            <td className="p-2">{it.productName}</td>
+                            <td className="p-2 text-right">{it.qty} {it.uom}</td>
+                            <td className="p-2 text-right font-semibold">{formatINR(it.totalAmount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <div className="flex items-center justify-between rounded bg-slate-100 p-3 font-bold">
+                  <span>Total Credit Value</span>
+                  <span>{formatINR(viewing.totalAmount)}</span>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="accent" onClick={() => window.print()}>
+                    <Printer className="h-3.5 w-3.5" /> Print Credit Note
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}

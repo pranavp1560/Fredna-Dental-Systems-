@@ -54,6 +54,7 @@ export function calculateLineItem(
     discountPercent?: number
     batchId?: string
     batchNumber?: string
+    includeGst?: boolean
   },
   companyStateCode: string,
   partyStateCode: string
@@ -64,7 +65,8 @@ export function calculateLineItem(
   const gross = round2(qty * rate)
   const discount = round2((gross * discountPercent) / 100)
   const taxableAmount = round2(gross - discount)
-  const gst = calculateGST(taxableAmount, params.product.gstRate, companyStateCode, partyStateCode)
+  const effGstRate = params.includeGst === false ? 0 : params.product.gstRate
+  const gst = calculateGST(taxableAmount, effGstRate, companyStateCode, partyStateCode)
 
   return {
     id: params.id,
@@ -76,7 +78,7 @@ export function calculateLineItem(
     qty,
     rate,
     discountPercent,
-    gstRate: params.product.gstRate,
+    gstRate: effGstRate,
     taxableAmount,
     cgstAmount: gst.cgst,
     sgstAmount: gst.sgst,
@@ -218,7 +220,9 @@ export function getCustomerOutstanding(
   const totalReceived = round2(custReceipts.reduce((s, r) => s + r.amountReceived, 0))
   const unallocatedReceipts = round2(custReceipts.reduce((s, r) => s + r.unallocatedAmount, 0))
   const creditNoteTotal = round2(
-    creditNotes.filter((c) => c.customerId === customer.id).reduce((s, c) => s + c.totalAmount, 0)
+    creditNotes
+      .filter((c) => c.customerId === customer.id && c.status !== 'Cancelled')
+      .reduce((s, c) => s + c.totalAmount, 0)
   )
   const outstanding = round2(customer.openingBalance + invoicedTotal - totalReceived - creditNoteTotal)
 
@@ -544,16 +548,145 @@ export function computeAccountingReports(state: ERPState, fromDate?: string, toD
   }
 }
 
-export function getNextDocNumber(prefix: string, existingNumbers: string[]): string {
-  let maxSeq = 1000
+export function getNextDocNumber(prefix: string, existingNumbers: string[], minDigits = 4): string {
+  let maxSeq = 0
   for (const num of existingNumbers) {
+    if (!num) continue
     const match = num.match(/(\d+)$/)
     if (match) {
       const parsed = parseInt(match[1], 10)
       if (parsed > maxSeq) maxSeq = parsed
     }
   }
-  return `${prefix}${maxSeq + 1}`
+  return `${prefix}${String(maxSeq + 1).padStart(minDigits, '0')}`
+}
+
+export interface CustomerLedgerRow {
+  id: string
+  date: string
+  transactionType: 'Opening Balance' | 'Sales Invoice' | 'Payment Received' | 'Credit Note' | 'Debit Note'
+  referenceNumber: string
+  description: string
+  debit: number
+  credit: number
+  runningBalance: number
+  route?: string
+}
+
+export function getCustomerLedger(
+  state: ERPState,
+  customer: Customer,
+  fromDate = '',
+  toDate = '',
+  typeFilter = 'ALL'
+): {
+  openingBalance: number
+  totalDebit: number
+  totalCredit: number
+  closingBalance: number
+  rows: CustomerLedgerRow[]
+} {
+  const raw: Array<Omit<CustomerLedgerRow, 'runningBalance'>> = []
+
+  state.salesInvoices
+    .filter((i) => i.customerId === customer.id && i.status !== 'Cancelled')
+    .forEach((i) => {
+      raw.push({
+        id: `LED-SI-${i.id}`,
+        date: i.invoiceDate,
+        transactionType: 'Sales Invoice',
+        referenceNumber: i.invoiceNumber,
+        description:
+          i.sourceType === 'Surgical Guide'
+            ? `Surgical Guide Invoice (${i.sourceNumber || ''}${i.surgicalGuideDetails?.productDescription ? ` • ${i.surgicalGuideDetails.productDescription}` : ''})`
+            : `GST Sales Invoice (${i.items.length} items${i.orderReference ? ` • Ref ${i.orderReference}` : ''})`,
+        debit: i.grandTotal,
+        credit: 0,
+        route: `/invoices?view=${i.id}`,
+      })
+    })
+
+  state.receipts
+    .filter((r) => r.customerId === customer.id)
+    .forEach((r) => {
+      raw.push({
+        id: `LED-RC-${r.id}`,
+        date: r.date,
+        transactionType: 'Payment Received',
+        referenceNumber: r.receiptNumber,
+        description: `Payment via ${r.paymentMode} (${r.accountName}${r.transactionRef ? ` • Ref ${r.transactionRef}` : ''})`,
+        debit: 0,
+        credit: r.amountReceived,
+      })
+    })
+
+  state.creditNotes
+    .filter((cn) => cn.customerId === customer.id && cn.status !== 'Cancelled')
+    .forEach((cn) => {
+      raw.push({
+        id: `LED-CN-${cn.id}`,
+        date: cn.date,
+        transactionType: 'Credit Note',
+        referenceNumber: cn.creditNoteNumber,
+        description: `${cn.noteKind} — ${cn.reason}${cn.invoiceNumber ? ` (Inv ${cn.invoiceNumber})` : ''}`,
+        debit: 0,
+        credit: cn.totalAmount,
+        route: '/credit-notes',
+      })
+    })
+
+  raw.sort((a, b) => a.date.localeCompare(b.date) || a.referenceNumber.localeCompare(b.referenceNumber))
+
+  let periodOpening = round2(customer.openingBalance)
+  const scoped: Array<Omit<CustomerLedgerRow, 'runningBalance'>> = []
+
+  raw.forEach((row) => {
+    if (fromDate && row.date < fromDate) {
+      periodOpening = round2(periodOpening + row.debit - row.credit)
+      return
+    }
+    if (toDate && row.date > toDate) return
+    if (typeFilter !== 'ALL' && row.transactionType !== typeFilter) return
+    scoped.push(row)
+  })
+
+  const includeOpeningRow = typeFilter === 'ALL' || typeFilter === 'Opening Balance'
+  let running = periodOpening
+  const rows: CustomerLedgerRow[] = []
+
+  if (includeOpeningRow) {
+    rows.push({
+      id: `LED-OPEN-${customer.id}`,
+      date: fromDate || state.companySettings.financialYearStart || '2026-04-01',
+      transactionType: 'Opening Balance',
+      referenceNumber: customer.code,
+      description: fromDate ? `Opening Balance brought forward as of ${fromDate}` : 'Opening Receivable Balance',
+      debit: periodOpening > 0 ? periodOpening : 0,
+      credit: periodOpening < 0 ? Math.abs(periodOpening) : 0,
+      runningBalance: periodOpening,
+    })
+  }
+
+  let totalDebit = 0
+  let totalCredit = 0
+
+  scoped.forEach((r) => {
+    running = round2(running + r.debit - r.credit)
+    totalDebit = round2(totalDebit + r.debit)
+    totalCredit = round2(totalCredit + r.credit)
+    rows.push({
+      ...r,
+      runningBalance: running,
+    })
+  })
+
+  return {
+    openingBalance: periodOpening,
+    totalDebit,
+    totalCredit,
+    closingBalance: running,
+    rows,
+  }
 }
 
 export function buildCompanyBranches(settings: CompanySettings) {

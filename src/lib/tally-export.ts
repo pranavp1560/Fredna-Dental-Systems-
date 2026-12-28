@@ -3,6 +3,7 @@ import type {
   CompanySettings,
   CreditNote,
   Customer,
+  DebitNote,
   ERPState,
   Product,
   PurchaseInvoice,
@@ -18,6 +19,7 @@ export interface TallyLedgerMapping {
   salesLedger: string
   purchaseLedger: string
   salesReturnLedger: string
+  purchaseReturnLedger: string
   outputCgstLedger: string
   outputSgstLedger: string
   outputIgstLedger: string
@@ -34,6 +36,7 @@ export interface TallyLedgerMapping {
     receipt: boolean
     payment: boolean
     creditNote: boolean
+    debitNote: boolean
   }
 }
 
@@ -43,6 +46,7 @@ export function getDefaultTallyMapping(company: CompanySettings): TallyLedgerMap
     salesLedger: 'Dental Goods Sales',
     purchaseLedger: 'Dental Goods Purchase',
     salesReturnLedger: 'Sales Return Account',
+    purchaseReturnLedger: 'Purchase Return Account',
     outputCgstLedger: 'Output CGST',
     outputSgstLedger: 'Output SGST',
     outputIgstLedger: 'Output IGST',
@@ -59,6 +63,7 @@ export function getDefaultTallyMapping(company: CompanySettings): TallyLedgerMap
       receipt: true,
       payment: true,
       creditNote: true,
+      debitNote: true,
     },
   }
 }
@@ -77,7 +82,6 @@ function tallyDate(isoDate: string): string {
 }
 
 function ledgerEntryXml(ledgerName: string, amountSigned: number, extraInnerXml = ''): string {
-  // Tally convention: Negative amount = Debit (ISDEEMEDPOSITIVE = Yes), Positive = Credit (No)
   const amt = round2(amountSigned)
   const isDebit = amt < 0
   return `        <ALLLEDGERENTRIES.LIST>
@@ -95,11 +99,12 @@ function buildSalesVoucherXml(
   const partyName = customer?.name || 'Sundry Debtor'
   const entries: string[] = [ledgerEntryXml(partyName, -inv.grandTotal)]
 
-  const inventoryXml = mapping.includeInventory
-    ? inv.items
-        .map((it) => {
-          const lineAmt = round2(it.taxableAmount)
-          return `          <INVENTORYALLOCATIONS.LIST>
+  const inventoryXml =
+    mapping.includeInventory && inv.items.length > 0
+      ? inv.items
+          .map((it) => {
+            const lineAmt = round2(it.taxableAmount)
+            return `          <INVENTORYALLOCATIONS.LIST>
             <STOCKITEMNAME>${escXml(it.productName)}</STOCKITEMNAME>
             <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
             <RATE>${it.rate.toFixed(2)}/${escXml(it.uom)}</RATE>
@@ -108,9 +113,9 @@ function buildSalesVoucherXml(
             <ACTUALQTY>${it.qty} ${escXml(it.uom)}</ACTUALQTY>
             <BILLEDQTY>${it.qty} ${escXml(it.uom)}</BILLEDQTY>
           </INVENTORYALLOCATIONS.LIST>`
-        })
-        .join('\n')
-    : ''
+          })
+          .join('\n')
+      : ''
 
   entries.push(ledgerEntryXml(mapping.salesLedger, inv.taxableAmount, inventoryXml))
   if (inv.cgstTotal > 0) entries.push(ledgerEntryXml(mapping.outputCgstLedger, inv.cgstTotal))
@@ -124,7 +129,7 @@ function buildSalesVoucherXml(
       <VOUCHER REMOTEID="FDS-SALES-${escXml(inv.id)}" VCHTYPE="Sales" ACTION="Create">
         <DATE>${tallyDate(inv.invoiceDate)}</DATE>
         <GUID>FDS-SALES-${escXml(inv.id)}</GUID>
-        <NARRATION>${escXml(`Sales Invoice ${inv.invoiceNumber}${inv.orderReference ? ` | Order ${inv.orderReference}` : ''}`)}</NARRATION>
+        <NARRATION>${escXml(`Sales Invoice ${inv.invoiceNumber}${inv.orderReference ? ` | Ref ${inv.orderReference}` : ''}`)}</NARRATION>
         <VOUCHERTYPENAME>Sales</VOUCHERTYPENAME>
         <VOUCHERNUMBER>${escXml(inv.invoiceNumber)}</VOUCHERNUMBER>
         <REFERENCE>${escXml(inv.invoiceNumber)}</REFERENCE>
@@ -132,7 +137,7 @@ function buildSalesVoucherXml(
         <PARTYNAME>${escXml(partyName)}</PARTYNAME>
         <PARTYGSTIN>${escXml(customer?.gstin || '')}</PARTYGSTIN>
         <PLACEOFSUPPLY>${escXml(inv.placeOfSupply)}</PLACEOFSUPPLY>
-        <PERSISTEDVIEW>${mapping.includeInventory ? 'Invoice Voucher View' : 'Accounting Voucher View'}</PERSISTEDVIEW>
+        <PERSISTEDVIEW>${mapping.includeInventory && inv.items.length > 0 ? 'Invoice Voucher View' : 'Accounting Voucher View'}</PERSISTEDVIEW>
 ${entries.join('\n')}
       </VOUCHER>
     </TALLYMESSAGE>`
@@ -178,7 +183,7 @@ function buildPurchaseVoucherXml(
       <VOUCHER REMOTEID="FDS-PUR-${escXml(pi.id)}" VCHTYPE="Purchase" ACTION="Create">
         <DATE>${tallyDate(pi.billDate)}</DATE>
         <GUID>FDS-PUR-${escXml(pi.id)}</GUID>
-        <NARRATION>${escXml(`Purchase Bill ${pi.billNumber} | Supplier Ref ${pi.supplierInvoiceNumber}`)}</NARRATION>
+        <NARRATION>${escXml(`Purchase ${pi.billNumber} | Vendor Ref ${pi.supplierInvoiceNumber}`)}</NARRATION>
         <VOUCHERTYPENAME>Purchase</VOUCHERTYPENAME>
         <VOUCHERNUMBER>${escXml(pi.billNumber)}</VOUCHERNUMBER>
         <REFERENCE>${escXml(pi.supplierInvoiceNumber)}</REFERENCE>
@@ -257,11 +262,14 @@ function buildCreditNoteVoucherXml(
   if (cn.sgstTotal > 0) entries.push(ledgerEntryXml(mapping.outputSgstLedger, -cn.sgstTotal))
   if (cn.igstTotal > 0) entries.push(ledgerEntryXml(mapping.outputIgstLedger, -cn.igstTotal))
 
+  const roundDiff = round2(cn.totalAmount - (cn.taxableAmount + cn.cgstTotal + cn.sgstTotal + cn.igstTotal))
+  if (Math.abs(roundDiff) >= 0.005) entries.push(ledgerEntryXml(mapping.roundOffLedger, -roundDiff))
+
   return `    <TALLYMESSAGE xmlns:UDF="TallyUDF">
       <VOUCHER REMOTEID="FDS-CN-${escXml(cn.id)}" VCHTYPE="Credit Note" ACTION="Create">
         <DATE>${tallyDate(cn.date)}</DATE>
         <GUID>FDS-CN-${escXml(cn.id)}</GUID>
-        <NARRATION>${escXml(`Credit Note against ${cn.invoiceNumber} | ${cn.reason}`)}</NARRATION>
+        <NARRATION>${escXml(`Credit Note ${cn.creditNoteNumber}${cn.invoiceNumber ? ` against ${cn.invoiceNumber}` : ''} | ${cn.reason}`)}</NARRATION>
         <VOUCHERTYPENAME>Credit Note</VOUCHERTYPENAME>
         <VOUCHERNUMBER>${escXml(cn.creditNoteNumber)}</VOUCHERNUMBER>
         <PARTYLEDGERNAME>${escXml(partyName)}</PARTYLEDGERNAME>
@@ -271,46 +279,127 @@ ${entries.join('\n')}
     </TALLYMESSAGE>`
 }
 
+function buildDebitNoteVoucherXml(
+  dn: DebitNote,
+  supplier: Supplier | undefined,
+  mapping: TallyLedgerMapping
+): string {
+  const partyName = supplier?.name || 'Sundry Creditor'
+  const entries: string[] = [
+    ledgerEntryXml(partyName, -dn.totalAmount),
+    ledgerEntryXml(mapping.purchaseReturnLedger, dn.taxableAmount),
+  ]
+  if (dn.cgstTotal > 0) entries.push(ledgerEntryXml(mapping.inputCgstLedger, dn.cgstTotal))
+  if (dn.sgstTotal > 0) entries.push(ledgerEntryXml(mapping.inputSgstLedger, dn.sgstTotal))
+  if (dn.igstTotal > 0) entries.push(ledgerEntryXml(mapping.inputIgstLedger, dn.igstTotal))
+
+  const roundDiff = round2(dn.totalAmount - (dn.taxableAmount + dn.cgstTotal + dn.sgstTotal + dn.igstTotal))
+  if (Math.abs(roundDiff) >= 0.005) entries.push(ledgerEntryXml(mapping.roundOffLedger, roundDiff))
+
+  return `    <TALLYMESSAGE xmlns:UDF="TallyUDF">
+      <VOUCHER REMOTEID="FDS-DN-${escXml(dn.id)}" VCHTYPE="Debit Note" ACTION="Create">
+        <DATE>${tallyDate(dn.date)}</DATE>
+        <GUID>FDS-DN-${escXml(dn.id)}</GUID>
+        <NARRATION>${escXml(`Debit Note ${dn.debitNoteNumber}${dn.purchaseBillNumber ? ` against ${dn.purchaseBillNumber}` : ''} | ${dn.reason}`)}</NARRATION>
+        <VOUCHERTYPENAME>Debit Note</VOUCHERTYPENAME>
+        <VOUCHERNUMBER>${escXml(dn.debitNoteNumber)}</VOUCHERNUMBER>
+        <PARTYLEDGERNAME>${escXml(partyName)}</PARTYLEDGERNAME>
+        <PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>
+${entries.join('\n')}
+      </VOUCHER>
+    </TALLYMESSAGE>`
+}
+
+export interface TallyExportFilterOptions {
+  selectedRowIds?: Set<string>
+  customerId?: string
+  vendorId?: string
+  voucherTypeFilter?: string
+}
+
 export function generateTallyVouchersXML(
   state: ERPState,
   fromDate: string,
   toDate: string,
-  mapping: TallyLedgerMapping
+  mapping: TallyLedgerMapping,
+  filters?: TallyExportFilterOptions
 ): { xml: string; voucherCount: number } {
   const customerMap = new Map(state.customers.map((c) => [c.id, c]))
   const supplierMap = new Map(state.suppliers.map((s) => [s.id, s]))
   const inRange = (d: string) => d >= fromDate && d <= toDate
+  const isRowSelected = (rowId: string) => !filters?.selectedRowIds || filters.selectedRowIds.has(rowId)
+  const typeMatch = (vt: string) => !filters?.voucherTypeFilter || filters.voucherTypeFilter === 'ALL' || filters.voucherTypeFilter === vt
 
   const messages: string[] = []
 
-  if (mapping.voucherTypes.sales) {
+  if (mapping.voucherTypes.sales && typeMatch('Sales')) {
     state.salesInvoices
-      .filter((i) => i.status !== 'Cancelled' && inRange(i.invoiceDate))
+      .filter(
+        (i) =>
+          i.status !== 'Cancelled' &&
+          inRange(i.invoiceDate) &&
+          (!filters?.customerId || filters.customerId === 'ALL' || i.customerId === filters.customerId) &&
+          isRowSelected(`SI-${i.id}`)
+      )
       .forEach((inv) => messages.push(buildSalesVoucherXml(inv, customerMap.get(inv.customerId), mapping)))
   }
 
-  if (mapping.voucherTypes.purchase) {
+  if (mapping.voucherTypes.purchase && typeMatch('Purchase')) {
     state.purchaseInvoices
-      .filter((p) => inRange(p.billDate))
+      .filter(
+        (p) =>
+          p.status !== 'Reversed' &&
+          inRange(p.billDate) &&
+          (!filters?.vendorId || filters.vendorId === 'ALL' || p.supplierId === filters.vendorId) &&
+          isRowSelected(`PI-${p.id}`)
+      )
       .forEach((pi) => messages.push(buildPurchaseVoucherXml(pi, supplierMap.get(pi.supplierId), mapping)))
   }
 
-  if (mapping.voucherTypes.receipt) {
+  if (mapping.voucherTypes.creditNote && typeMatch('Credit Note')) {
+    state.creditNotes
+      .filter(
+        (cn) =>
+          cn.status !== 'Cancelled' &&
+          inRange(cn.date) &&
+          (!filters?.customerId || filters.customerId === 'ALL' || cn.customerId === filters.customerId) &&
+          isRowSelected(`CN-${cn.id}`)
+      )
+      .forEach((cn) => messages.push(buildCreditNoteVoucherXml(cn, customerMap.get(cn.customerId), mapping)))
+  }
+
+  if (mapping.voucherTypes.debitNote && typeMatch('Debit Note')) {
+    state.debitNotes
+      .filter(
+        (dn) =>
+          dn.status !== 'Cancelled' &&
+          inRange(dn.date) &&
+          (!filters?.vendorId || filters.vendorId === 'ALL' || dn.vendorId === filters.vendorId) &&
+          isRowSelected(`DN-${dn.id}`)
+      )
+      .forEach((dn) => messages.push(buildDebitNoteVoucherXml(dn, supplierMap.get(dn.vendorId), mapping)))
+  }
+
+  if (mapping.voucherTypes.receipt && typeMatch('Receipt')) {
     state.receipts
-      .filter((r) => inRange(r.date))
+      .filter(
+        (r) =>
+          inRange(r.date) &&
+          (!filters?.customerId || filters.customerId === 'ALL' || r.customerId === filters.customerId) &&
+          isRowSelected(`RC-${r.id}`)
+      )
       .forEach((rcp) => messages.push(buildReceiptVoucherXml(rcp, customerMap.get(rcp.customerId), mapping)))
   }
 
-  if (mapping.voucherTypes.payment) {
+  if (mapping.voucherTypes.payment && typeMatch('Payment')) {
     state.supplierPayments
-      .filter((sp) => inRange(sp.date))
+      .filter(
+        (sp) =>
+          inRange(sp.date) &&
+          (!filters?.vendorId || filters.vendorId === 'ALL' || sp.supplierId === filters.vendorId) &&
+          isRowSelected(`PY-${sp.id}`)
+      )
       .forEach((sp) => messages.push(buildPaymentVoucherXml(sp, supplierMap.get(sp.supplierId), mapping)))
-  }
-
-  if (mapping.voucherTypes.creditNote) {
-    state.creditNotes
-      .filter((cn) => inRange(cn.date))
-      .forEach((cn) => messages.push(buildCreditNoteVoucherXml(cn, customerMap.get(cn.customerId), mapping)))
   }
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -394,15 +483,16 @@ function buildStockItemMasterXml(product: Product): string {
 
 export function generateTallyMastersXML(
   state: ERPState,
-  mapping: TallyLedgerMapping
+  mapping: TallyLedgerMapping,
+  selectedPartyIds?: Set<string>
 ): { xml: string; ledgerCount: number; stockItemCount: number } {
   const messages: string[] = []
 
-  // Core Accounting Ledgers
   const coreLedgers: Array<{ name: string; parent: string }> = [
     { name: mapping.salesLedger, parent: 'Sales Accounts' },
     { name: mapping.salesReturnLedger, parent: 'Sales Accounts' },
     { name: mapping.purchaseLedger, parent: 'Purchase Accounts' },
+    { name: mapping.purchaseReturnLedger, parent: 'Purchase Accounts' },
     { name: mapping.outputCgstLedger, parent: 'Duties & Taxes' },
     { name: mapping.outputSgstLedger, parent: 'Duties & Taxes' },
     { name: mapping.outputIgstLedger, parent: 'Duties & Taxes' },
@@ -414,8 +504,14 @@ export function generateTallyMastersXML(
   ]
   coreLedgers.forEach((l) => messages.push(buildLedgerMasterXml(l)))
 
-  // Party Ledgers (Customers + Suppliers)
-  state.customers.forEach((c) =>
+  const filteredCustomers = state.customers.filter(
+    (c) => !selectedPartyIds || selectedPartyIds.has(c.id)
+  )
+  const filteredSuppliers = state.suppliers.filter(
+    (s) => !selectedPartyIds || selectedPartyIds.has(s.id)
+  )
+
+  filteredCustomers.forEach((c) =>
     messages.push(
       buildLedgerMasterXml({
         name: c.name,
@@ -427,7 +523,7 @@ export function generateTallyMastersXML(
       })
     )
   )
-  state.suppliers.forEach((s) =>
+  filteredSuppliers.forEach((s) =>
     messages.push(
       buildLedgerMasterXml({
         name: s.name,
@@ -440,7 +536,6 @@ export function generateTallyMastersXML(
     )
   )
 
-  // Units
   const uniqueUnits = Array.from(new Set(state.products.map((p) => p.uom)))
   uniqueUnits.forEach((u) => {
     messages.push(`    <TALLYMESSAGE xmlns:UDF="TallyUDF">
@@ -451,7 +546,6 @@ export function generateTallyMastersXML(
     </TALLYMESSAGE>`)
   })
 
-  // Stock Groups
   const uniqueCategories = Array.from(new Set(state.products.map((p) => p.category)))
   uniqueCategories.forEach((cat) => {
     messages.push(`    <TALLYMESSAGE xmlns:UDF="TallyUDF">
@@ -464,7 +558,6 @@ export function generateTallyMastersXML(
     </TALLYMESSAGE>`)
   })
 
-  // Stock Items
   state.products.forEach((p) => messages.push(buildStockItemMasterXml(p)))
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -489,7 +582,7 @@ ${messages.join('\n')}
 
   return {
     xml,
-    ledgerCount: coreLedgers.length + state.customers.length + state.suppliers.length,
+    ledgerCount: coreLedgers.length + filteredCustomers.length + filteredSuppliers.length,
     stockItemCount: state.products.length,
   }
 }
@@ -508,16 +601,54 @@ export function exportTallyImportWorkbook(
   state: ERPState,
   fromDate: string,
   toDate: string,
-  mapping: TallyLedgerMapping
+  mapping: TallyLedgerMapping,
+  filters?: TallyExportFilterOptions
 ) {
   const customerMap = new Map(state.customers.map((c) => [c.id, c]))
   const supplierMap = new Map(state.suppliers.map((s) => [s.id, s]))
   const inRange = (d: string) => d >= fromDate && d <= toDate
+  const isRowSelected = (rowId: string) => !filters?.selectedRowIds || filters.selectedRowIds.has(rowId)
 
-  const sales = state.salesInvoices.filter((i) => i.status !== 'Cancelled' && inRange(i.invoiceDate))
-  const purchases = state.purchaseInvoices.filter((p) => inRange(p.billDate))
-  const receipts = state.receipts.filter((r) => inRange(r.date))
-  const payments = state.supplierPayments.filter((sp) => inRange(sp.date))
+  const sales = state.salesInvoices.filter(
+    (i) =>
+      i.status !== 'Cancelled' &&
+      inRange(i.invoiceDate) &&
+      (!filters?.customerId || filters.customerId === 'ALL' || i.customerId === filters.customerId) &&
+      isRowSelected(`SI-${i.id}`)
+  )
+  const purchases = state.purchaseInvoices.filter(
+    (p) =>
+      p.status !== 'Reversed' &&
+      inRange(p.billDate) &&
+      (!filters?.vendorId || filters.vendorId === 'ALL' || p.supplierId === filters.vendorId) &&
+      isRowSelected(`PI-${p.id}`)
+  )
+  const creditNotes = state.creditNotes.filter(
+    (cn) =>
+      cn.status !== 'Cancelled' &&
+      inRange(cn.date) &&
+      (!filters?.customerId || filters.customerId === 'ALL' || cn.customerId === filters.customerId) &&
+      isRowSelected(`CN-${cn.id}`)
+  )
+  const debitNotes = state.debitNotes.filter(
+    (dn) =>
+      dn.status !== 'Cancelled' &&
+      inRange(dn.date) &&
+      (!filters?.vendorId || filters.vendorId === 'ALL' || dn.vendorId === filters.vendorId) &&
+      isRowSelected(`DN-${dn.id}`)
+  )
+  const receipts = state.receipts.filter(
+    (r) =>
+      inRange(r.date) &&
+      (!filters?.customerId || filters.customerId === 'ALL' || r.customerId === filters.customerId) &&
+      isRowSelected(`RC-${r.id}`)
+  )
+  const payments = state.supplierPayments.filter(
+    (sp) =>
+      inRange(sp.date) &&
+      (!filters?.vendorId || filters.vendorId === 'ALL' || sp.supplierId === filters.vendorId) &&
+      isRowSelected(`PY-${sp.id}`)
+  )
 
   const dayBookRows = [
     ...sales.map((i) => ({
@@ -545,6 +676,32 @@ export function exportTallyImportWorkbook(
       CGST: p.cgstTotal,
       SGST: p.sgstTotal,
       IGST: p.igstTotal,
+    })),
+    ...creditNotes.map((cn) => ({
+      Date: cn.date,
+      'Voucher No': cn.creditNoteNumber,
+      'Voucher Type': 'Credit Note',
+      'Party Ledger': customerMap.get(cn.customerId)?.name || 'Sundry Debtor',
+      'Contra Ledger': mapping.salesReturnLedger,
+      'Debit (Dr)': 0,
+      'Credit (Cr)': cn.totalAmount,
+      Taxable: cn.taxableAmount,
+      CGST: cn.cgstTotal,
+      SGST: cn.sgstTotal,
+      IGST: cn.igstTotal,
+    })),
+    ...debitNotes.map((dn) => ({
+      Date: dn.date,
+      'Voucher No': dn.debitNoteNumber,
+      'Voucher Type': 'Debit Note',
+      'Party Ledger': supplierMap.get(dn.vendorId)?.name || 'Sundry Creditor',
+      'Contra Ledger': mapping.purchaseReturnLedger,
+      'Debit (Dr)': dn.totalAmount,
+      'Credit (Cr)': 0,
+      Taxable: dn.taxableAmount,
+      CGST: dn.cgstTotal,
+      SGST: dn.sgstTotal,
+      IGST: dn.igstTotal,
     })),
     ...receipts.map((r) => ({
       Date: r.date,
@@ -574,77 +731,27 @@ export function exportTallyImportWorkbook(
     })),
   ].sort((a, b) => b.Date.localeCompare(a.Date))
 
-  const salesRegisterRows = sales.map((i) => {
-    const c = customerMap.get(i.customerId)
-    return {
-      Date: i.invoiceDate,
-      'Voucher No': i.invoiceNumber,
-      'Party Name': c?.name || '',
-      GSTIN: c?.gstin || 'Unregistered',
-      'Place of Supply': i.placeOfSupply,
-      'Sales Ledger': mapping.salesLedger,
-      'Taxable Value': i.taxableAmount,
-      CGST: i.cgstTotal,
-      SGST: i.sgstTotal,
-      IGST: i.igstTotal,
-      'Round Off': i.roundOff,
-      'Invoice Total': i.grandTotal,
-    }
-  })
+  const customerLedgers = state.customers.map((c) => ({
+    'Ledger Name': c.name,
+    'Under Group': 'Sundry Debtors',
+    GSTIN: c.gstin || 'Unregistered',
+    State: c.state,
+    Address: c.billingAddress,
+    'Opening Balance': c.openingBalance,
+  }))
 
-  const purchaseRegisterRows = purchases.map((p) => {
-    const s = supplierMap.get(p.supplierId)
-    return {
-      Date: p.billDate,
-      'Voucher No': p.billNumber,
-      'Supplier Inv No': p.supplierInvoiceNumber,
-      'Supplier Name': s?.name || '',
-      GSTIN: s?.gstin || '',
-      'Purchase Ledger': mapping.purchaseLedger,
-      'Taxable Value': p.taxableAmount,
-      CGST: p.cgstTotal,
-      SGST: p.sgstTotal,
-      IGST: p.igstTotal,
-      'Bill Total': p.grandTotal,
-    }
-  })
-
-  const ledgerMasterRows = [
-    ...state.customers.map((c) => ({
-      'Ledger Name': c.name,
-      'Under Group': 'Sundry Debtors',
-      GSTIN: c.gstin || 'Unregistered',
-      State: c.state,
-      Address: c.billingAddress,
-      'Opening Balance': c.openingBalance,
-    })),
-    ...state.suppliers.map((s) => ({
-      'Ledger Name': s.name,
-      'Under Group': 'Sundry Creditors',
-      GSTIN: s.gstin,
-      State: s.state,
-      Address: s.address,
-      'Opening Balance': -s.openingBalance,
-    })),
-  ]
-
-  const stockSummaryRows = state.products.map((p) => ({
-    'Stock Item Name': p.name,
-    SKU: p.sku,
-    'Stock Group': p.category,
-    Unit: p.uom,
-    'HSN Code': p.hsnCode,
-    'GST %': p.gstRate,
-    'Opening Qty': p.currentStock,
-    'Cost Rate': p.purchasePrice,
-    'Closing Value': round2(p.currentStock * p.purchasePrice),
+  const vendorLedgers = state.suppliers.map((s) => ({
+    'Ledger Name': s.name,
+    'Under Group': 'Sundry Creditors',
+    GSTIN: s.gstin,
+    State: s.state,
+    Address: s.address,
+    'Opening Balance': -s.openingBalance,
   }))
 
   const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dayBookRows), 'Tally Day Book')
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(salesRegisterRows), 'Sales Register')
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(purchaseRegisterRows), 'Purchase Register')
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ledgerMasterRows), 'Ledger Masters')
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(stockSummaryRows), 'Stock Summary')
-  XLSX.writeFile(wb, `fredna-tally-import-${fromDate}-to-${toDate}.xlsx`)
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dayBookRows), 'Tally Vouchers')
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(customerLedgers), 'Customer Ledgers')
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(vendorLedgers), 'Vendor Ledgers')
+  XLSX.writeFile(wb, `fds-tally-export-${fromDate}-to-${toDate}.xlsx`)
 }
