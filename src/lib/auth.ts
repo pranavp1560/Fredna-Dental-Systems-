@@ -58,11 +58,16 @@ export interface AuthenticatedContext {
 export function formatAuthError(error: unknown, fallback = 'Unable to complete authentication request.'): string {
   const msg = error instanceof Error ? error.message : String((error as { message?: string })?.message || '')
   const lower = msg.toLowerCase()
-  if (lower.includes('invalid login credentials')) {
+  if (
+    lower.includes('invalid login credentials') ||
+    lower.includes('user not found') ||
+    lower.includes('invalid password') ||
+    lower.includes('email not confirmed')
+  ) {
     return 'Invalid email or password. Please check your credentials and try again.'
   }
-  if (lower.includes('email not confirmed')) {
-    return 'Your email address is not confirmed yet. Please open your invite or confirmation email first.'
+  if (lower.includes('already registered') || lower.includes('user already exists')) {
+    return 'An account with these details could not be registered. Please verify or sign in.'
   }
   if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('load failed')) {
     return 'Network error: unable to reach the authentication server. Check your internet connection and retry.'
@@ -73,7 +78,7 @@ export function formatAuthError(error: unknown, fallback = 'Unable to complete a
   if (lower.includes('session') && lower.includes('expired')) {
     return 'Your session has expired. Please sign in again.'
   }
-  return msg || fallback
+  return fallback
 }
 
 export function isSalesmanEligible(user: Pick<AppUser, 'portalAccess' | 'role'>): boolean {

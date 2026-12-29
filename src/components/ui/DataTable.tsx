@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+
+const DEFAULT_PAGE_SIZE_OPTIONS = [12, 25, 50, 100, 200]
 
 export interface ColumnDef<T> {
   key: string
@@ -40,6 +42,13 @@ export function DataTable<T>({
   const [sortKey, setSortKey] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
   const [page, setPage] = useState(1)
+  const [currentPageSize, setCurrentPageSize] = useState(pageSize)
+
+  const pageSizeOptions = useMemo(() => {
+    const set = new Set<number>(DEFAULT_PAGE_SIZE_OPTIONS)
+    set.add(pageSize)
+    return Array.from(set).sort((a, b) => a - b)
+  }, [pageSize])
 
   const sortedData = useMemo(() => {
     if (!sortKey) return data
@@ -58,16 +67,22 @@ export function DataTable<T>({
     })
   }, [data, columns, sortKey, sortDir])
 
-  const totalPages = Math.max(1, Math.ceil(sortedData.length / pageSize))
+  const totalPages = Math.max(1, Math.ceil(sortedData.length / currentPageSize))
   const safePage = Math.min(page, totalPages)
-  const pagedData = sortedData.slice((safePage - 1) * pageSize, safePage * pageSize)
+  const pagedData = useMemo(
+    () => sortedData.slice((safePage - 1) * currentPageSize, safePage * currentPageSize),
+    [sortedData, safePage, currentPageSize]
+  )
 
-  const allPageSelected =
-    selectable &&
-    pagedData.length > 0 &&
-    pagedData.every((row) => selectedKeys?.has(keyExtractor(row)))
+  const allPageSelected = useMemo(
+    () =>
+      selectable &&
+      pagedData.length > 0 &&
+      pagedData.every((row) => selectedKeys?.has(keyExtractor(row))),
+    [selectable, pagedData, selectedKeys, keyExtractor]
+  )
 
-  const toggleAllOnPage = () => {
+  const toggleAllOnPage = useCallback(() => {
     if (!onSelectionChange) return
     const next = new Set(selectedKeys || [])
     if (allPageSelected) {
@@ -76,26 +91,32 @@ export function DataTable<T>({
       pagedData.forEach((r) => next.add(keyExtractor(r)))
     }
     onSelectionChange(next)
-  }
+  }, [onSelectionChange, selectedKeys, allPageSelected, pagedData, keyExtractor])
 
-  const toggleRow = (key: string) => {
-    if (!onSelectionChange) return
-    const next = new Set(selectedKeys || [])
-    if (next.has(key)) next.delete(key)
-    else next.add(key)
-    onSelectionChange(next)
-  }
+  const toggleRow = useCallback(
+    (key: string) => {
+      if (!onSelectionChange) return
+      const next = new Set(selectedKeys || [])
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      onSelectionChange(next)
+    },
+    [onSelectionChange, selectedKeys]
+  )
 
-  const handleSort = (key: string, sortable: boolean) => {
-    if (!sortable) return
-    if (sortKey === key) {
-      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortKey(key)
-      setSortDir('asc')
-    }
-    setPage(1)
-  }
+  const handleSort = useCallback(
+    (key: string, sortable: boolean) => {
+      if (!sortable) return
+      if (sortKey === key) {
+        setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))
+      } else {
+        setSortKey(key)
+        setSortDir('asc')
+      }
+      setPage(1)
+    },
+    [sortKey]
+  )
 
   return (
     <div className="w-full overflow-hidden rounded-lg border border-brand-border bg-brand-surface shadow-card">
@@ -205,10 +226,30 @@ export function DataTable<T>({
 
       {sortedData.length > pageSize && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-brand-border bg-brand-bg/80 px-3.5 py-2 text-xs text-brand-text-secondary no-print">
-          <span>
-            Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sortedData.length)} of{' '}
-            <strong className="text-brand-text">{sortedData.length}</strong> records
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              Showing {(safePage - 1) * currentPageSize + 1}–{Math.min(safePage * currentPageSize, sortedData.length)} of{' '}
+              <strong className="text-brand-text">{sortedData.length}</strong> records
+            </span>
+            <label className="inline-flex items-center gap-1.5 text-[11px]">
+              <span>Rows:</span>
+              <select
+                value={currentPageSize}
+                onChange={(e) => {
+                  setCurrentPageSize(Number(e.target.value))
+                  setPage(1)
+                }}
+                aria-label="Rows per page"
+                className="rounded border border-brand-border-strong bg-white px-1.5 py-0.5 text-[11px] font-medium text-brand-text"
+              >
+                {pageSizeOptions.map((sz) => (
+                  <option key={sz} value={sz}>
+                    {sz}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <div className="flex items-center gap-1.5">
             <Button
               variant="outline"

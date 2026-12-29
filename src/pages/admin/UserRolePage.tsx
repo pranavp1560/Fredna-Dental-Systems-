@@ -14,6 +14,13 @@ import {
   UserX,
   Users,
 } from 'lucide-react'
+import {
+  FIELD_LIMITS,
+  validateEmail,
+  validatePassword,
+  validatePhone,
+  validateTextField,
+} from '@/lib/security'
 import { useERP } from '@/store/ERPContext'
 import type { AppUser, PortalAccess } from '@/types/erp'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
@@ -163,13 +170,56 @@ export function UserRolePage() {
 
   const saveUser = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!form.name.trim() || !form.email.trim()) {
-      notify('Missing Details', 'User name and email address are required.', 'warning')
+    const nameCheck = validateTextField(form.name, 'Full name', { required: true, maxLength: FIELD_LIMITS.name })
+    if (!nameCheck.ok) {
+      notify('Invalid Input', nameCheck.error || 'Invalid name.', 'warning')
       return
+    }
+    const emailCheck = validateEmail(form.email, true)
+    if (!emailCheck.ok) {
+      notify('Invalid Input', emailCheck.error || 'Invalid email address.', 'warning')
+      return
+    }
+    if (form.username) {
+      const userCheck = validateTextField(form.username, 'Username', { maxLength: FIELD_LIMITS.username })
+      if (!userCheck.ok) {
+        notify('Invalid Input', userCheck.error || 'Invalid username.', 'warning')
+        return
+      }
+    }
+    if (form.phone) {
+      const phoneCheck = validatePhone(form.phone, false)
+      if (!phoneCheck.ok) {
+        notify('Invalid Input', phoneCheck.error || 'Invalid phone number.', 'warning')
+        return
+      }
+    }
+    if (form.department) {
+      const deptCheck = validateTextField(form.department, 'Department', { maxLength: FIELD_LIMITS.department })
+      if (!deptCheck.ok) {
+        notify('Invalid Input', deptCheck.error || 'Invalid department.', 'warning')
+        return
+      }
+    }
+    if (form.employeeId) {
+      const empCheck = validateTextField(form.employeeId, 'Employee ID', { maxLength: FIELD_LIMITS.sku })
+      if (!empCheck.ok) {
+        notify('Invalid Input', empCheck.error || 'Invalid employee ID.', 'warning')
+        return
+      }
+    }
+    if (!editing && form.password) {
+      const passCheck = validatePassword(form.password)
+      if (!passCheck.ok) {
+        notify('Invalid Input', passCheck.error || 'Invalid password.', 'warning')
+        return
+      }
     }
     const normalizedForm = {
       ...form,
-      username: form.username?.trim() || form.email.split('@')[0],
+      name: form.name.trim(),
+      email: form.email.trim().toLowerCase(),
+      username: form.username?.trim() || form.email.trim().toLowerCase().split('@')[0],
       employeeId: form.employeeId?.trim() || undefined,
     }
     if (editing) {

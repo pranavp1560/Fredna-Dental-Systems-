@@ -63,6 +63,13 @@ export interface CatalogProductImportRow {
   isNewGroup?: boolean
   isNewSubgroup?: boolean
 }
+import {
+  checkRateLimit,
+  recordRateLimitFailure,
+  resetRateLimit,
+  validateEmail,
+  validatePassword,
+} from '@/lib/security'
 import { supabase } from '@/lib/supabase'
 import {
   fetchAuthenticatedProfile,
@@ -74,6 +81,8 @@ import {
   type PortalType,
 } from '@/lib/auth'
 import {
+  bulkUpsertProductsWithStock,
+  chunkedUpsert,
   createEmptyERPState,
   isValidUuid,
   loadERPDataFromSupabase,
@@ -626,31 +635,57 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
   const clearAuthRecoveryMode = () => setAuthRecoveryMode(false)
 
   const loginERP: ERPContextValue['loginERP'] = async (email, password) => {
+    const emailCheck = validateEmail(email)
+    if (!emailCheck.ok) return { ok: false, message: emailCheck.error || 'Enter a valid email address.' }
+    const passCheck = validatePassword(password, { isLogin: true })
+    if (!passCheck.ok) return { ok: false, message: passCheck.error || 'Enter a valid password.' }
     const cleanEmail = email.trim().toLowerCase()
-    if (!cleanEmail || !password) return { ok: false, message: 'Enter your email address and password.' }
+    const rlKey = `login_erp_${cleanEmail}`
+    const rl = checkRateLimit(rlKey, 5, 15 * 60 * 1000)
+    if (!rl.allowed) {
+      return { ok: false, message: `Too many failed attempts. Please wait ${rl.retryAfterSeconds} seconds and try again.` }
+    }
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password })
-      if (error || !data.user) return { ok: false, message: formatAuthError(error, 'Invalid email or password.') }
+      if (error || !data.user) {
+        recordRateLimitFailure(rlKey, 5, 15 * 60 * 1000, 5 * 60 * 1000)
+        return { ok: false, message: formatAuthError(error, 'Invalid email or password.') }
+      }
+      resetRateLimit(rlKey)
       const verified = await applyVerifiedSession(data.user.id, 'erp')
       if (!verified.ok) return { ok: false, message: verified.message }
       notify('Welcome to Fredna ERP', `Signed in as ${verified.user!.name} (${verified.user!.role}).`)
       return { ok: true, message: 'Signed in', user: verified.user }
     } catch (err) {
+      recordRateLimitFailure(rlKey, 5, 15 * 60 * 1000, 5 * 60 * 1000)
       return { ok: false, message: formatAuthError(err) }
     }
   }
 
   const loginSalesman: ERPContextValue['loginSalesman'] = async (email, password) => {
+    const emailCheck = validateEmail(email)
+    if (!emailCheck.ok) return { ok: false, message: emailCheck.error || 'Enter a valid email address.' }
+    const passCheck = validatePassword(password, { isLogin: true })
+    if (!passCheck.ok) return { ok: false, message: passCheck.error || 'Enter a valid password.' }
     const cleanEmail = email.trim().toLowerCase()
-    if (!cleanEmail || !password) return { ok: false, message: 'Enter your registered email address and password.' }
+    const rlKey = `login_salesman_${cleanEmail}`
+    const rl = checkRateLimit(rlKey, 5, 15 * 60 * 1000)
+    if (!rl.allowed) {
+      return { ok: false, message: `Too many failed attempts. Please wait ${rl.retryAfterSeconds} seconds and try again.` }
+    }
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password })
-      if (error || !data.user) return { ok: false, message: formatAuthError(error, 'Invalid email or password.') }
+      if (error || !data.user) {
+        recordRateLimitFailure(rlKey, 5, 15 * 60 * 1000, 5 * 60 * 1000)
+        return { ok: false, message: formatAuthError(error, 'Invalid email or password.') }
+      }
+      resetRateLimit(rlKey)
       const verified = await applyVerifiedSession(data.user.id, 'salesman')
       if (!verified.ok) return { ok: false, message: verified.message }
       notify('Welcome Back', `${verified.user!.name} signed in to Salesman Portal.`)
       return { ok: true, message: 'Signed in', user: verified.user }
     } catch (err) {
+      recordRateLimitFailure(rlKey, 5, 15 * 60 * 1000, 5 * 60 * 1000)
       return { ok: false, message: formatAuthError(err) }
     }
   }
@@ -667,9 +702,16 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
   }
 
   const requestPasswordReset: ERPContextValue['requestPasswordReset'] = async (email, portal) => {
+    const emailCheck = validateEmail(email)
+    if (!emailCheck.ok) return { ok: false, message: emailCheck.error || 'Please enter a valid email address.' }
     const cleanEmail = email.trim().toLowerCase()
-    if (!cleanEmail) return { ok: false, message: 'Please enter your registered email address.' }
+    const rlKey = `reset_${cleanEmail}`
+    const rl = checkRateLimit(rlKey, 3, 15 * 60 * 1000)
+    if (!rl.allowed) {
+      return { ok: false, message: `Too many reset requests. Please wait ${rl.retryAfterSeconds} seconds.` }
+    }
     try {
+      recordRateLimitFailure(rlKey, 3, 15 * 60 * 1000, 5 * 60 * 1000)
       const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
         redirectTo: `${window.location.origin}/${portal}/login?reset=1`,
       })
@@ -681,7 +723,8 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
   }
 
   const completePasswordReset: ERPContextValue['completePasswordReset'] = async (newPassword) => {
-    if (newPassword.length < 8) return { ok: false, message: 'New password must be at least 8 characters.' }
+    const passCheck = validatePassword(newPassword)
+    if (!passCheck.ok) return { ok: false, message: passCheck.error || 'Invalid password.' }
     try {
       const { error } = await supabase.auth.updateUser({ password: newPassword })
       if (error) return { ok: false, message: formatAuthError(error, 'Unable to update password.') }
@@ -695,8 +738,10 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const changeOwnPassword: ERPContextValue['changeOwnPassword'] = async (currentPassword, newPassword) => {
     if (!authUser?.email) return { ok: false, message: 'No active authenticated session.' }
-    if (!currentPassword) return { ok: false, message: 'Enter your current password.' }
-    if (newPassword.length < 8) return { ok: false, message: 'New password must be at least 8 characters.' }
+    const curCheck = validatePassword(currentPassword, { isLogin: true })
+    if (!curCheck.ok) return { ok: false, message: curCheck.error || 'Enter your current password.' }
+    const newCheck = validatePassword(newPassword)
+    if (!newCheck.ok) return { ok: false, message: newCheck.error || 'Invalid new password.' }
     try {
       const { error: verifyErr } = await supabase.auth.signInWithPassword({
         email: authUser.email,
@@ -798,30 +843,29 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const importProducts: ERPContextValue['importProducts'] = (rows) => {
     runDbTask('Import Products', async () => {
-      let ok = 0
-      for (const product of rows) {
-        const { error } = await supabase.rpc('upsert_product_with_stock', {
-          p_payload: {
-            sku: product.sku,
-            name: product.name,
-            product_group_id: isValidUuid(product.productGroupId) ? product.productGroupId : null,
-            product_subgroup_id: isValidUuid(product.productSubgroupId) ? product.productSubgroupId : null,
-            brand: product.brand || '',
-            hsn_code: product.hsnCode || '',
-            gst_rate: product.gstRate,
-            uom: product.uom,
-            purchase_price: product.purchasePrice,
-            selling_price: product.sellingPrice,
-            mrp: product.mrp || 0,
-            min_stock_level: product.minStockLevel || 0,
-            current_stock: product.currentStock || 0,
-            status: product.status || 'Active',
-            description: product.description || null,
-          },
-        })
-        if (!error) ok++
-      }
-      notify('Products Imported', `${ok} of ${rows.length} product(s) saved to Supabase.`)
+      const payloads = rows.map((product) => ({
+        sku: product.sku,
+        name: product.name,
+        product_group_id: isValidUuid(product.productGroupId) ? product.productGroupId : null,
+        product_subgroup_id: isValidUuid(product.productSubgroupId) ? product.productSubgroupId : null,
+        brand: product.brand || '',
+        hsn_code: product.hsnCode || '',
+        gst_rate: product.gstRate,
+        uom: product.uom,
+        purchase_price: product.purchasePrice,
+        selling_price: product.sellingPrice,
+        mrp: product.mrp || 0,
+        min_stock_level: product.minStockLevel || 0,
+        current_stock: product.currentStock || 0,
+        status: product.status || 'Active',
+        description: product.description || null,
+      }))
+      const result = await bulkUpsertProductsWithStock(payloads, 200)
+      notify(
+        'Products Imported',
+        `${result.succeeded} of ${result.total} product(s) saved to Supabase${result.failed ? ` (${result.failed} failed)` : ''}.`,
+        result.failed ? 'warning' : 'success'
+      )
     })
     return rows.length
   }
@@ -1120,7 +1164,8 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const importCustomers: ERPContextValue['importCustomers'] = (rows) => {
     runDbTask('Import Customers', async () => {
-      const { error } = await supabase.from('customers').upsert(
+      await chunkedUpsert(
+        'customers',
         rows.map((c) => ({
           code: c.code,
           name: c.name,
@@ -1140,9 +1185,9 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
           status: c.status || 'Active',
           created_by: authUser?.id || null,
         })),
-        { onConflict: 'code' }
+        'code',
+        200
       )
-      if (error) throw error
       notify('Customers Imported', `${rows.length} customer(s) saved.`)
     })
     return rows.length
@@ -1201,7 +1246,8 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const importSuppliers: ERPContextValue['importSuppliers'] = (rows) => {
     runDbTask('Import Vendors', async () => {
-      const { error } = await supabase.from('suppliers').upsert(
+      await chunkedUpsert(
+        'suppliers',
         rows.map((s) => ({
           code: s.code,
           name: s.name,
@@ -1218,9 +1264,9 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
           category_focus: s.categoryFocus || '',
           status: s.status || 'Active',
         })),
-        { onConflict: 'code' }
+        'code',
+        200
       )
-      if (error) throw error
       notify('Vendors Imported', `${rows.length} vendor(s) saved.`)
     })
     return rows.length

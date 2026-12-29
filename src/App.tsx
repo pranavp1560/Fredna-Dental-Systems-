@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { Suspense, lazy } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Lock } from 'lucide-react'
 import { ERPProvider, useERP } from '@/store/ERPContext'
@@ -8,52 +8,70 @@ import { SalesmanShell } from '@/components/salesman/SalesmanShell'
 import { ToastContainer } from '@/components/shared/ToastContainer'
 import { BrandLogo } from '@/components/shared/BrandLogo'
 
+// Keep login routes eagerly loaded so first paint on unauthenticated entry is instant
 import { ERPLoginPage } from '@/pages/auth/ERPLoginPage'
 import { SalesmanLoginPage } from '@/pages/auth/SalesmanLoginPage'
 
-import { DashboardPage } from '@/pages/DashboardPage'
-import { OrdersPage } from '@/pages/operations/OrdersPage'
-import { OrderFormPage } from '@/pages/operations/OrderFormPage'
-import { InvoicesPage } from '@/pages/operations/InvoicesPage'
-import { SurgicalGuidePage } from '@/pages/operations/SurgicalGuidePage'
-import { SurgicalGuideFormPage } from '@/pages/operations/SurgicalGuideFormPage'
-import { PurchasesPage } from '@/pages/operations/PurchasesPage'
-import { PurchaseFormPage } from '@/pages/operations/PurchaseFormPage'
-import { CreditNotesPage } from '@/pages/operations/CreditNotesPage'
-import { CreditNoteFormPage } from '@/pages/operations/CreditNoteFormPage'
-import { DebitNotesPage } from '@/pages/operations/DebitNotesPage'
-import { DebitNoteFormPage } from '@/pages/operations/DebitNoteFormPage'
-import { ProductsCatalogPage } from '@/pages/inventory/ProductsCatalogPage'
-import { ProductFormPage } from '@/pages/inventory/ProductFormPage'
-import { StockMovementPage } from '@/pages/inventory/StockMovementPage'
-import { CustomersMasterPage } from '@/pages/masters/CustomersMasterPage'
-import { CustomerDetailPage } from '@/pages/masters/CustomerDetailPage'
-import { VendorsMasterPage } from '@/pages/masters/VendorsMasterPage'
-import { ProductGroupsPage } from '@/pages/masters/ProductGroupsPage'
-import { ProductSubgroupsPage } from '@/pages/masters/ProductSubgroupsPage'
-import { SurgicalGuideProductsPage } from '@/pages/masters/SurgicalGuideProductsPage'
-import {
-  CustomerFormPage,
-  ProductGroupFormPage,
-  ProductSubgroupFormPage,
-  SurgicalGuideProductFormPage,
-  VendorFormPage,
-} from '@/pages/masters/MasterFormPages'
-import { ModuleImportPage } from '@/pages/imports/ModuleImportPage'
-import { ImportFeedsPage } from '@/pages/ImportFeedsPage'
-import { ReportsCenterPage } from '@/pages/reports/ReportsCenterPage'
-import { TallyReportsPage } from '@/pages/reports/TallyReportsPage'
-import { UserRolePage } from '@/pages/admin/UserRolePage'
-import { UserManagementPage } from '@/pages/admin/UserManagementPage'
-import { SettingsPage } from '@/pages/admin/SettingsPage'
-import { DownloadsPage } from '@/pages/DownloadsPage'
+// Lazy-loaded ERP & Salesman portal modules (route-level code splitting)
+const DashboardPage = lazy(() => import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })))
+const OrdersPage = lazy(() => import('@/pages/operations/OrdersPage').then((m) => ({ default: m.OrdersPage })))
+const OrderFormPage = lazy(() => import('@/pages/operations/OrderFormPage').then((m) => ({ default: m.OrderFormPage })))
+const InvoicesPage = lazy(() => import('@/pages/operations/InvoicesPage').then((m) => ({ default: m.InvoicesPage })))
+const SurgicalGuidePage = lazy(() => import('@/pages/operations/SurgicalGuidePage').then((m) => ({ default: m.SurgicalGuidePage })))
+const SurgicalGuideFormPage = lazy(() => import('@/pages/operations/SurgicalGuideFormPage').then((m) => ({ default: m.SurgicalGuideFormPage })))
+const PurchasesPage = lazy(() => import('@/pages/operations/PurchasesPage').then((m) => ({ default: m.PurchasesPage })))
+const PurchaseFormPage = lazy(() => import('@/pages/operations/PurchaseFormPage').then((m) => ({ default: m.PurchaseFormPage })))
+const CreditNotesPage = lazy(() => import('@/pages/operations/CreditNotesPage').then((m) => ({ default: m.CreditNotesPage })))
+const CreditNoteFormPage = lazy(() => import('@/pages/operations/CreditNoteFormPage').then((m) => ({ default: m.CreditNoteFormPage })))
+const DebitNotesPage = lazy(() => import('@/pages/operations/DebitNotesPage').then((m) => ({ default: m.DebitNotesPage })))
+const DebitNoteFormPage = lazy(() => import('@/pages/operations/DebitNoteFormPage').then((m) => ({ default: m.DebitNoteFormPage })))
+const ProductsCatalogPage = lazy(() => import('@/pages/inventory/ProductsCatalogPage').then((m) => ({ default: m.ProductsCatalogPage })))
+const ProductFormPage = lazy(() => import('@/pages/inventory/ProductFormPage').then((m) => ({ default: m.ProductFormPage })))
+const StockMovementPage = lazy(() => import('@/pages/inventory/StockMovementPage').then((m) => ({ default: m.StockMovementPage })))
+const CustomersMasterPage = lazy(() => import('@/pages/masters/CustomersMasterPage').then((m) => ({ default: m.CustomersMasterPage })))
+const CustomerDetailPage = lazy(() => import('@/pages/masters/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage })))
+const VendorsMasterPage = lazy(() => import('@/pages/masters/VendorsMasterPage').then((m) => ({ default: m.VendorsMasterPage })))
+const ProductGroupsPage = lazy(() => import('@/pages/masters/ProductGroupsPage').then((m) => ({ default: m.ProductGroupsPage })))
+const ProductSubgroupsPage = lazy(() => import('@/pages/masters/ProductSubgroupsPage').then((m) => ({ default: m.ProductSubgroupsPage })))
+const SurgicalGuideProductsPage = lazy(() => import('@/pages/masters/SurgicalGuideProductsPage').then((m) => ({ default: m.SurgicalGuideProductsPage })))
+const CustomerFormPage = lazy(() => import('@/pages/masters/MasterFormPages').then((m) => ({ default: m.CustomerFormPage })))
+const ProductGroupFormPage = lazy(() => import('@/pages/masters/MasterFormPages').then((m) => ({ default: m.ProductGroupFormPage })))
+const ProductSubgroupFormPage = lazy(() => import('@/pages/masters/MasterFormPages').then((m) => ({ default: m.ProductSubgroupFormPage })))
+const SurgicalGuideProductFormPage = lazy(() => import('@/pages/masters/MasterFormPages').then((m) => ({ default: m.SurgicalGuideProductFormPage })))
+const VendorFormPage = lazy(() => import('@/pages/masters/MasterFormPages').then((m) => ({ default: m.VendorFormPage })))
+const ModuleImportPage = lazy(() => import('@/pages/imports/ModuleImportPage').then((m) => ({ default: m.ModuleImportPage })))
+const ImportFeedsPage = lazy(() => import('@/pages/ImportFeedsPage').then((m) => ({ default: m.ImportFeedsPage })))
+const ReportsCenterPage = lazy(() => import('@/pages/reports/ReportsCenterPage').then((m) => ({ default: m.ReportsCenterPage })))
+const TallyReportsPage = lazy(() => import('@/pages/reports/TallyReportsPage').then((m) => ({ default: m.TallyReportsPage })))
+const UserRolePage = lazy(() => import('@/pages/admin/UserRolePage').then((m) => ({ default: m.UserRolePage })))
+const UserManagementPage = lazy(() => import('@/pages/admin/UserManagementPage').then((m) => ({ default: m.UserManagementPage })))
+const SettingsPage = lazy(() => import('@/pages/admin/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+const DownloadsPage = lazy(() => import('@/pages/DownloadsPage').then((m) => ({ default: m.DownloadsPage })))
 
-import { SalesmanHomePage } from '@/pages/salesman/SalesmanHomePage'
-import { SalesmanCustomersPage } from '@/pages/salesman/SalesmanCustomersPage'
-import { SalesmanCustomerDetailPage } from '@/pages/salesman/SalesmanCustomerDetailPage'
-import { SalesmanNewOrderPage } from '@/pages/salesman/SalesmanNewOrderPage'
-import { SalesmanOrdersPage } from '@/pages/salesman/SalesmanOrdersPage'
-import { SalesmanProfilePage } from '@/pages/salesman/SalesmanProfilePage'
+const SalesmanHomePage = lazy(() => import('@/pages/salesman/SalesmanHomePage').then((m) => ({ default: m.SalesmanHomePage })))
+const SalesmanCustomersPage = lazy(() => import('@/pages/salesman/SalesmanCustomersPage').then((m) => ({ default: m.SalesmanCustomersPage })))
+const SalesmanCustomerDetailPage = lazy(() => import('@/pages/salesman/SalesmanCustomerDetailPage').then((m) => ({ default: m.SalesmanCustomerDetailPage })))
+const SalesmanNewOrderPage = lazy(() => import('@/pages/salesman/SalesmanNewOrderPage').then((m) => ({ default: m.SalesmanNewOrderPage })))
+const SalesmanOrdersPage = lazy(() => import('@/pages/salesman/SalesmanOrdersPage').then((m) => ({ default: m.SalesmanOrdersPage })))
+const SalesmanProfilePage = lazy(() => import('@/pages/salesman/SalesmanProfilePage').then((m) => ({ default: m.SalesmanProfilePage })))
+
+function PageLoadingSkeleton() {
+  return (
+    <div className="space-y-4 p-1 animate-pulse" aria-busy="true" aria-label="Loading module">
+      <div className="flex items-center justify-between">
+        <div className="h-7 w-48 rounded-md bg-slate-200/80" />
+        <div className="h-9 w-28 rounded-md bg-slate-200/80" />
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="h-24 rounded-lg bg-slate-200/60" />
+        <div className="h-24 rounded-lg bg-slate-200/60" />
+        <div className="h-24 rounded-lg bg-slate-200/60" />
+        <div className="h-24 rounded-lg bg-slate-200/60" />
+      </div>
+      <div className="h-72 rounded-lg bg-slate-200/50" />
+    </div>
+  )
+}
 
 function AuthLoadingScreen() {
   return (
@@ -89,7 +107,11 @@ function ERPRouteGuard({ children }: { children: React.ReactNode }) {
   if (authSession.portal === 'salesman' || activeUser.portalAccess === 'salesman') {
     return <Navigate to="/salesman/dashboard" replace />
   }
-  return <AppShell>{children}</AppShell>
+  return (
+    <AppShell>
+      <Suspense fallback={<PageLoadingSkeleton />}>{children}</Suspense>
+    </AppShell>
+  )
 }
 
 function SalesmanRouteGuard({ children }: { children: React.ReactNode }) {
@@ -105,7 +127,11 @@ function SalesmanRouteGuard({ children }: { children: React.ReactNode }) {
   if (!eligible) {
     return <Navigate to="/salesman/login" replace />
   }
-  return <SalesmanShell>{children}</SalesmanShell>
+  return (
+    <SalesmanShell>
+      <Suspense fallback={<PageLoadingSkeleton />}>{children}</Suspense>
+    </SalesmanShell>
+  )
 }
 
 function PermissionGate({ module, children }: { module: ModuleKey; children: React.ReactNode }) {

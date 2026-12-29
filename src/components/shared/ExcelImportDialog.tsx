@@ -54,8 +54,9 @@ export function ExcelImportDialog<T>({
       const rawRows = await parseExcelFile(file)
       const results = validateRows(rawRows)
       setValidated(results)
-    } catch {
-      notify('Invalid File', 'Could not read the uploaded Excel/CSV file.', 'error')
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not read the uploaded Excel/CSV file.'
+      notify('Invalid File', msg, 'error')
     }
   }
 

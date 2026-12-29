@@ -277,6 +277,7 @@ export function SalesmanLoginPage() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 minLength={8}
+                maxLength={128}
                 disabled={recoverySubmitting}
                 required
               />
@@ -288,6 +289,7 @@ export function SalesmanLoginPage() {
                 value={confirmNewPassword}
                 onChange={(e) => setConfirmNewPassword(e.target.value)}
                 minLength={8}
+                maxLength={128}
                 disabled={recoverySubmitting}
                 required
               />

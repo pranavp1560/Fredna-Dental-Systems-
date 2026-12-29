@@ -309,6 +309,7 @@ export function ERPLoginPage() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 minLength={8}
+                maxLength={128}
                 disabled={recoverySubmitting}
                 required
               />
@@ -320,6 +321,7 @@ export function ERPLoginPage() {
                 value={confirmNewPassword}
                 onChange={(e) => setConfirmNewPassword(e.target.value)}
                 minLength={8}
+                maxLength={128}
                 disabled={recoverySubmitting}
                 required
               />

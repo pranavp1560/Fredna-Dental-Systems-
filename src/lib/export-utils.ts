@@ -1,27 +1,110 @@
 import * as XLSX from 'xlsx'
+import XLSXStyle from 'xlsx-js-style'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import type { BankAccount, CompanySettings, Customer, ImportFeedRowSnapshot, ImportType, SalesInvoice } from '@/types/erp'
 import type { CustomerLedgerRow } from '@/lib/erp-engine'
 import { formatDate, numberToWordsINR } from '@/lib/formatters'
 import { FDS_LOGO_ASPECT_RATIO, FDS_LOGO_PDF_DATA_URL } from '@/lib/brand-assets'
+import { sanitizeFilename, sanitizeSpreadsheetRows, validateSpreadsheetUpload } from '@/lib/security'
+
+const TEMPLATE_HEADER_BG = '176FA5' // Fredna Dental Primary Blue
+const TEMPLATE_HEADER_BORDER = '0F4C75'
+const INSTRUCTIONS_HEADER_BG = '263746' // Dark Slate
+const INSTRUCTIONS_HEADER_BORDER = '182430'
+const DATA_CELL_BORDER = 'CBD5E1'
+
+interface StyledSheetOptions {
+  headerBg?: string
+  headerBorder?: string
+  zebraRows?: boolean
+}
+
+/**
+ * Builds a styled worksheet where the full header row is visually highlighted
+ * (brand fill, bold white text, borders, taller row height) and columns are auto-sized.
+ */
+function createStyledHeaderWorksheet<T extends object>(
+  rows: T[],
+  options: StyledSheetOptions = {}
+): XLSXStyle.WorkSheet {
+  const safeRows = sanitizeSpreadsheetRows(rows)
+  const ws = XLSXStyle.utils.json_to_sheet(safeRows)
+  const ref = ws['!ref']
+  if (!ref) return ws
+
+  const headerBg = options.headerBg ?? TEMPLATE_HEADER_BG
+  const headerBorder = options.headerBorder ?? TEMPLATE_HEADER_BORDER
+  const zebraRows = options.zebraRows ?? false
+
+  const range = XLSXStyle.utils.decode_range(ref)
+  const colWidths: number[] = []
+
+  for (let c = range.s.c; c <= range.e.c; c++) {
+    let maxLen = 12
+    for (let r = range.s.r; r <= range.e.r; r++) {
+      const addr = XLSXStyle.utils.encode_cell({ r, c })
+      const cell = ws[addr]
+      if (!cell) continue
+
+      const text = String(cell.v ?? '')
+      maxLen = Math.max(maxLen, ...text.split('\n').map((line) => line.length))
+
+      if (r === range.s.r) {
+        // Highlighted full header row so column names are immediately recognizable
+        cell.s = {
+          font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
+          fill: { patternType: 'solid', fgColor: { rgb: headerBg } },
+          alignment: { horizontal: 'left', vertical: 'center', wrapText: true },
+          border: {
+            top: { style: 'thin', color: { rgb: headerBorder } },
+            bottom: { style: 'medium', color: { rgb: headerBorder } },
+            left: { style: 'thin', color: { rgb: headerBorder } },
+            right: { style: 'thin', color: { rgb: headerBorder } },
+          },
+        }
+      } else {
+        const isEvenDataRow = zebraRows && (r - range.s.r) % 2 === 0
+        cell.s = {
+          font: { name: 'Calibri', sz: 10, color: { rgb: '1E293B' } },
+          fill: isEvenDataRow
+            ? { patternType: 'solid', fgColor: { rgb: 'F8FAFC' } }
+            : undefined,
+          alignment: { horizontal: 'left', vertical: 'center', wrapText: false },
+          border: {
+            top: { style: 'thin', color: { rgb: DATA_CELL_BORDER } },
+            bottom: { style: 'thin', color: { rgb: DATA_CELL_BORDER } },
+            left: { style: 'thin', color: { rgb: DATA_CELL_BORDER } },
+            right: { style: 'thin', color: { rgb: DATA_CELL_BORDER } },
+          },
+        }
+      }
+    }
+    colWidths.push(Math.min(44, Math.max(14, maxLen + 5)))
+  }
+
+  ws['!cols'] = colWidths.map((wch) => ({ wch }))
+  ws['!rows'] = Array.from({ length: range.e.r - range.s.r + 1 }, (_, i) => ({
+    hpt: i === 0 ? 24 : 20,
+  }))
+  return ws
+}
 
 /**
  * Exports any array of flat objects to a real .xlsx Excel workbook.
  */
 export function exportToExcel<T extends object>(rows: T[], filename: string, sheetName = 'Report') {
-  const worksheet = XLSX.utils.json_to_sheet(rows)
+  const safeRows = sanitizeSpreadsheetRows(rows)
+  const worksheet = XLSX.utils.json_to_sheet(safeRows)
   const workbook = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName.slice(0, 31))
-  const safeName = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`
+  const cleanName = sanitizeFilename(filename, 'export')
+  const safeName = cleanName.endsWith('.xlsx') ? cleanName : `${cleanName}.xlsx`
   XLSX.writeFile(workbook, safeName)
 }
 
 /**
- * Downloads a clean .xlsx import template with headers and a sample row.
- */
-/**
- * Downloads a multi-sheet .xlsx import template with Template + Instructions sheets.
+ * Downloads a multi-sheet .xlsx import template with styled Template + Instructions sheets.
  */
 export function downloadMultiSheetExcelTemplate(
   sampleRows: Array<Record<string, string | number>>,
@@ -29,11 +112,21 @@ export function downloadMultiSheetExcelTemplate(
   filename: string,
   sheetName = 'Template'
 ) {
-  const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sampleRows), sheetName.slice(0, 31))
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(instructionRows), 'Instructions')
-  const safeName = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`
-  XLSX.writeFile(wb, safeName)
+  const wb = XLSXStyle.utils.book_new()
+  const templateSheet = createStyledHeaderWorksheet(sampleRows, {
+    headerBg: TEMPLATE_HEADER_BG,
+    headerBorder: TEMPLATE_HEADER_BORDER,
+  })
+  const instructionsSheet = createStyledHeaderWorksheet(instructionRows, {
+    headerBg: INSTRUCTIONS_HEADER_BG,
+    headerBorder: INSTRUCTIONS_HEADER_BORDER,
+    zebraRows: true,
+  })
+  XLSXStyle.utils.book_append_sheet(wb, templateSheet, sheetName.slice(0, 31))
+  XLSXStyle.utils.book_append_sheet(wb, instructionsSheet, 'Instructions')
+  const cleanName = sanitizeFilename(filename, 'template')
+  const safeName = cleanName.endsWith('.xlsx') ? cleanName : `${cleanName}.xlsx`
+  XLSXStyle.writeFile(wb, safeName)
 }
 
 const VALIDATION_META_SHEET = '__ValidationMeta'
@@ -59,11 +152,17 @@ export function downloadValidationReportExcel(
       failedRows: rows.filter((r) => r.status !== 'valid').length,
     },
   ]
-  const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(reportRows), 'ValidationReport')
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(metaRows), VALIDATION_META_SHEET)
-  const safeName = filename.endsWith('.xlsx') ? filename : `${filename}.xlsx`
-  XLSX.writeFile(wb, safeName)
+  const wb = XLSXStyle.utils.book_new()
+  const reportSheet = createStyledHeaderWorksheet(reportRows, {
+    headerBg: TEMPLATE_HEADER_BG,
+    headerBorder: TEMPLATE_HEADER_BORDER,
+    zebraRows: true,
+  })
+  XLSXStyle.utils.book_append_sheet(wb, reportSheet, 'ValidationReport')
+  XLSXStyle.utils.book_append_sheet(wb, XLSXStyle.utils.json_to_sheet(metaRows), VALIDATION_META_SHEET)
+  const cleanName = sanitizeFilename(filename, 'validation-report')
+  const safeName = cleanName.endsWith('.xlsx') ? cleanName : `${cleanName}.xlsx`
+  XLSXStyle.writeFile(wb, safeName)
 }
 
 export async function parseValidationReportFile(
@@ -74,6 +173,10 @@ export async function parseValidationReportFile(
   reason?: string
   rawRows: Record<string, unknown>[]
 }> {
+  const validation = await validateSpreadsheetUpload(file)
+  if (!validation.ok) {
+    return { ok: false, reason: validation.error || 'Invalid uploaded file.', rawRows: [] }
+  }
   const buffer = await file.arrayBuffer()
   const workbook = XLSX.read(buffer, { type: 'array' })
   const metaSheet = workbook.Sheets[VALIDATION_META_SHEET]
@@ -245,11 +348,19 @@ export function exportCustomerLedgerPDF(params: {
 }
 
 export function downloadExcelTemplate(
-  sampleRows: Array<Record<string, string | number>>,
+  sampleRows: Array<Record<string, string | number | unknown>>,
   filename: string,
   sheetName = 'ImportTemplate'
 ) {
-  exportToExcel(sampleRows, filename, sheetName)
+  const wb = XLSXStyle.utils.book_new()
+  const ws = createStyledHeaderWorksheet(sampleRows, {
+    headerBg: TEMPLATE_HEADER_BG,
+    headerBorder: TEMPLATE_HEADER_BORDER,
+  })
+  XLSXStyle.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31))
+  const cleanName = sanitizeFilename(filename, 'import-template')
+  const safeName = cleanName.endsWith('.xlsx') ? cleanName : `${cleanName}.xlsx`
+  XLSXStyle.writeFile(wb, safeName)
 }
 
 /**
@@ -295,6 +406,10 @@ export function downloadTextFile(content: string, filename: string, mime = 'text
  * Parses an uploaded Excel/CSV file into JSON rows.
  */
 export async function parseExcelFile(file: File): Promise<Record<string, unknown>[]> {
+  const validation = await validateSpreadsheetUpload(file)
+  if (!validation.ok) {
+    throw new Error(validation.error || 'Invalid spreadsheet file.')
+  }
   const buffer = await file.arrayBuffer()
   const workbook = XLSX.read(buffer, { type: 'array' })
   const firstSheet = workbook.SheetNames[0]

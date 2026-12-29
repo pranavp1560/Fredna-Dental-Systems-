@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "test:security": "node --test tests/security.test.mjs",
+    "test:rbac": "node --test tests/rbac.test.mjs",
     "deploy:cloudflare": "npm run build && wrangler deploy --config ./wrangler.jsonc"
   },
   "dependencies": {
@@ -31,7 +33,8 @@
     "react-router-dom": "^6.28.0",
     "recharts": "^2.13.3",
     "tailwind-merge": "^2.5.4",
-    "xlsx": "^0.18.5"
+    "xlsx": "^0.18.5",
+    "xlsx-js-style": "^1.2.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.12",

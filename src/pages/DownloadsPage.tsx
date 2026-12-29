@@ -4,6 +4,7 @@ import { useERP } from '@/store/ERPContext'
 import type { DownloadItem } from '@/types/erp'
 import {
   downloadBulkInvoicesPDF,
+  downloadExcelTemplate,
   downloadInvoicePDF,
   downloadTextFile,
   exportToExcel,
@@ -64,7 +65,17 @@ export function DownloadsPage() {
 
       if (item.downloadKind === 'excel-json') {
         const parsed = JSON.parse(item.payload) as { rows: Array<Record<string, unknown>>; sheetName?: string }
-        exportToExcel(parsed.rows || [], item.fileName, parsed.sheetName || 'Export')
+        const sheetName = parsed.sheetName || 'Export'
+        const isTemplateOrValidation =
+          item.fileName.toLowerCase().includes('template') ||
+          sheetName === 'Template' ||
+          sheetName === 'ImportTemplate' ||
+          sheetName === 'ValidationReport'
+        if (isTemplateOrValidation) {
+          downloadExcelTemplate(parsed.rows || [], item.fileName, sheetName)
+        } else {
+          exportToExcel(parsed.rows || [], item.fileName, sheetName)
+        }
         notify('Downloaded Again', item.fileName, 'success')
         return
       }

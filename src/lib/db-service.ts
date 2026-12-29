@@ -1,3 +1,4 @@
+import { sanitizeFilename } from '@/lib/security'
 import { supabase } from '@/lib/supabase'
 import type {
   AppNotification,
@@ -132,7 +133,7 @@ async function safeSelect<T = Record<string, unknown>>(
   const { data, error } = await query
   if (error) {
     // 42501 / PGRST errors on restricted modules are expected for scoped roles
-    if (error.code !== '42501' && error.code !== 'PGRST116') {
+    if (import.meta.env.DEV && error.code !== '42501' && error.code !== 'PGRST116') {
       console.warn(`[supabase] read ${table}:`, error.message)
     }
     return []
@@ -155,7 +156,7 @@ async function safeSelectAll<T = Record<string, unknown>>(
     query = query.range(from, from + pageSize - 1)
     const { data, error } = await query
     if (error) {
-      if (error.code !== '42501' && error.code !== 'PGRST116') {
+      if (import.meta.env.DEV && error.code !== '42501' && error.code !== 'PGRST116') {
         console.warn(`[supabase] read ${table} (${from}):`, error.message)
       }
       return all
@@ -321,35 +322,38 @@ export async function loadERPDataFromSupabase(): Promise<ERPState> {
 
   const defaultWhId = (warehouseRows[0] as any)?.id || ''
 
-  const roles: RoleDefinition[] = roleRows.map((r: any) => {
-    const permissions: RoleModulePermission[] = permRows
-      .filter((p: any) => p.role_id === r.id)
-      .map((p: any) => ({
-        module: p.module_key as ModuleKey,
-        label: p.label,
-        specialLabel: p.special_label ?? undefined,
-        view: Boolean(p.can_view),
-        add: Boolean(p.can_add),
-        edit: Boolean(p.can_edit),
-        delete: Boolean(p.can_delete),
-        approve: Boolean(p.can_approve),
-        import: Boolean(p.can_import),
-        export: Boolean(p.can_export),
-        print: Boolean(p.can_print),
-        bulkPrint: Boolean(p.can_bulk_print),
-        generateInvoice: Boolean(p.can_generate_invoice),
-        special: Boolean(p.can_special),
-      }))
-    return {
-      id: r.id,
-      name: r.name,
-      description: r.description || '',
-      isMainAdmin: Boolean(r.is_main_admin),
-      isSystem: Boolean(r.is_system),
-      color: r.color || 'blue',
-      permissions,
-    }
-  })
+  // Group permissions by role_id once in O(P) instead of O(R * P) filtering
+  const permsByRole = new Map<string, RoleModulePermission[]>()
+  for (const p of permRows as any[]) {
+    const list = permsByRole.get(p.role_id) || []
+    list.push({
+      module: p.module_key as ModuleKey,
+      label: p.label,
+      specialLabel: p.special_label ?? undefined,
+      view: Boolean(p.can_view),
+      add: Boolean(p.can_add),
+      edit: Boolean(p.can_edit),
+      delete: Boolean(p.can_delete),
+      approve: Boolean(p.can_approve),
+      import: Boolean(p.can_import),
+      export: Boolean(p.can_export),
+      print: Boolean(p.can_print),
+      bulkPrint: Boolean(p.can_bulk_print),
+      generateInvoice: Boolean(p.can_generate_invoice),
+      special: Boolean(p.can_special),
+    })
+    permsByRole.set(p.role_id, list)
+  }
+
+  const roles: RoleDefinition[] = roleRows.map((r: any) => ({
+    id: r.id,
+    name: r.name,
+    description: r.description || '',
+    isMainAdmin: Boolean(r.is_main_admin),
+    isSystem: Boolean(r.is_system),
+    color: r.color || 'blue',
+    permissions: permsByRole.get(r.id) || [],
+  }))
   const roleById = new Map(roles.map((r) => [r.id, r]))
 
   const assignedByUser = new Map<string, string[]>()
@@ -914,8 +918,107 @@ export function isValidUuid(id?: string): boolean {
 }
 
 export async function uploadPrivateFile(bucket: 'imports' | 'exports', path: string, content: Blob | string, contentType?: string) {
+  const safePath = path
+    .split('/')
+    .map((segment) => sanitizeFilename(segment, 'file'))
+    .join('/')
   const body = typeof content === 'string' ? new Blob([content], { type: contentType || 'text/plain' }) : content
-  const { error } = await supabase.storage.from(bucket).upload(path, body, { upsert: true, contentType })
-  if (error) console.warn(`[storage] upload ${bucket}/${path}:`, error.message)
-  return !error ? path : null
+  const { error } = await supabase.storage.from(bucket).upload(safePath, body, { upsert: true, contentType })
+  if (error && import.meta.env.DEV) {
+    console.warn(`[storage] upload ${bucket}/${safePath}:`, error.message)
+  }
+  return !error ? safePath : null
+}
+
+export interface DashboardSummary {
+  total_sales: number
+  invoice_count: number
+  total_collected: number
+  total_receivable: number
+  total_purchases: number
+  open_orders_count: number
+  active_customers_count: number
+  active_products_count: number
+  low_stock_count: number
+  inventory_value: number
+}
+
+/**
+ * Fetches pre-aggregated dashboard KPIs in a single RLS-respecting RPC round-trip.
+ */
+export async function fetchDashboardSummary(
+  fromDate?: string,
+  toDate?: string
+): Promise<DashboardSummary | null> {
+  const { data, error } = await supabase.rpc('get_dashboard_summary', {
+    p_from_date: fromDate || null,
+    p_to_date: toDate || null,
+  })
+  if (error || !data) {
+    if (import.meta.env.DEV && error) {
+      console.warn('[supabase] get_dashboard_summary:', error.message)
+    }
+    return null
+  }
+  return data as DashboardSummary
+}
+
+export interface BulkImportResult {
+  total: number
+  succeeded: number
+  failed: number
+  errors: Array<{ row: number; sku: string; error: string }>
+}
+
+/**
+ * Upserts products in chunked server-side transactions (200 rows per RPC call),
+ * eliminating N+1 network round-trips while preserving stock ledger consistency.
+ */
+export async function bulkUpsertProductsWithStock(
+  payloads: Array<Record<string, unknown>>,
+  chunkSize = 200
+): Promise<BulkImportResult> {
+  const summary: BulkImportResult = { total: payloads.length, succeeded: 0, failed: 0, errors: [] }
+  for (let i = 0; i < payloads.length; i += chunkSize) {
+    const slice = payloads.slice(i, i + chunkSize)
+    const { data, error } = await supabase.rpc('bulk_upsert_products_with_stock', {
+      p_items: slice,
+    })
+    if (error) {
+      summary.failed += slice.length
+      summary.errors.push({ row: i + 1, sku: '', error: error.message })
+      continue
+    }
+    const res = data as BulkImportResult | null
+    if (res) {
+      summary.succeeded += Number(res.succeeded || 0)
+      summary.failed += Number(res.failed || 0)
+      if (Array.isArray(res.errors)) {
+        for (const err of res.errors) {
+          summary.errors.push({
+            row: i + Number(err.row || 0),
+            sku: err.sku || '',
+            error: err.error || 'Unknown error',
+          })
+        }
+      }
+    }
+  }
+  return summary
+}
+
+/**
+ * Executes chunked PostgREST upserts so very large imports never exceed payload limits.
+ */
+export async function chunkedUpsert(
+  table: string,
+  rows: Array<Record<string, unknown>>,
+  onConflict: string,
+  chunkSize = 200
+): Promise<void> {
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const slice = rows.slice(i, i + chunkSize)
+    const { error } = await supabase.from(table).upsert(slice, { onConflict })
+    if (error) throw error
+  }
 }
