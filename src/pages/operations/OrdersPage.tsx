@@ -13,7 +13,8 @@ import {
 import { useERP } from '@/store/ERPContext'
 import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { exportToExcel } from '@/lib/export-utils'
-import type { SalesOrder } from '@/types/erp'
+import type { SalesOrder, SalesOrderStatus } from '@/types/erp'
+import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Badge } from '@/components/ui/badge'
@@ -28,6 +29,7 @@ export function OrdersPage() {
     can,
     approveSalesOrder,
     convertOrderToInvoice,
+    bulkUpdateOrderStatus,
     recordDownload,
     notify,
   } = useERP()
@@ -202,6 +204,16 @@ export function OrdersPage() {
     ? state.salesOrders.find((o) => o.id === viewingOrder.id) || viewingOrder
     : null
 
+  const bulkOrderStatusOptions = useMemo<BulkStatusOption[]>(() => {
+    const opts: BulkStatusOption[] = []
+    if (can('orders', 'approve')) opts.push({ value: 'Approved', label: 'Approved' })
+    if (can('orders', 'generateInvoice')) opts.push({ value: 'Invoiced', label: 'Invoiced' })
+    if (can('orders', 'delete') || can('orders', 'special') || can('orders', 'edit')) {
+      opts.push({ value: 'Cancelled', label: 'Cancelled' })
+    }
+    return opts
+  }, [can])
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -269,9 +281,23 @@ export function OrdersPage() {
         data={filtered}
         columns={columns}
         keyExtractor={(o) => o.id}
+        pageSize={50}
+        itemLabel="order(s)"
         selectable
         selectedKeys={selectedKeys}
         onSelectionChange={setSelectedKeys}
+        bulkBar={
+          <BulkStatusBar
+            selectedCount={selectedKeys.size}
+            itemLabel="order(s)"
+            statusOptions={bulkOrderStatusOptions}
+            onApplyStatus={(status) => {
+              bulkUpdateOrderStatus(Array.from(selectedKeys), status as SalesOrderStatus)
+              setSelectedKeys(new Set())
+            }}
+            onClearSelection={() => setSelectedKeys(new Set())}
+          />
+        }
         onRowClick={(o) => setViewingOrder(o)}
       />
 

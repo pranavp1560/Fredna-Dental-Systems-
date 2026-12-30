@@ -15,6 +15,7 @@ import { useERP } from '@/store/ERPContext'
 import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { downloadBulkInvoicesPDF, downloadInvoicePDF } from '@/lib/export-utils'
 import type { SalesInvoice, SurgicalGuideOrder } from '@/types/erp'
+import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,7 @@ export function SurgicalGuidePage() {
     can,
     approveSurgicalGuide,
     convertSurgicalGuideToInvoice,
+    bulkUpdateSurgicalGuideStatus,
     recordDownload,
     notify,
   } = useERP()
@@ -259,6 +261,13 @@ export function SurgicalGuidePage() {
     },
   ]
 
+  const bulkGuideStatusOptions = useMemo<BulkStatusOption[]>(() => {
+    const opts: BulkStatusOption[] = []
+    if (can('surgicalGuides', 'approve')) opts.push({ value: 'Approved', label: 'Approved' })
+    if (can('surgicalGuides', 'generateInvoice')) opts.push({ value: 'Invoiced', label: 'Invoiced' })
+    return opts
+  }, [can])
+
   return (
     <>
       {bulkPrintList.length > 0 ? (
@@ -349,9 +358,26 @@ export function SurgicalGuidePage() {
           data={filtered}
           columns={columns}
           keyExtractor={(g) => g.id}
+          pageSize={50}
+          itemLabel="surgical guide(s)"
           selectable
           selectedKeys={selectedKeys}
           onSelectionChange={setSelectedKeys}
+          bulkBar={
+            <BulkStatusBar
+              selectedCount={selectedKeys.size}
+              itemLabel="surgical guide(s)"
+              statusOptions={bulkGuideStatusOptions}
+              onApplyStatus={(status) => {
+                bulkUpdateSurgicalGuideStatus(
+                  Array.from(selectedKeys),
+                  status as SurgicalGuideOrder['orderStatus']
+                )
+                setSelectedKeys(new Set())
+              }}
+              onClearSelection={() => setSelectedKeys(new Set())}
+            />
+          }
           onRowClick={(g) => setViewing(g)}
         />
       </div>

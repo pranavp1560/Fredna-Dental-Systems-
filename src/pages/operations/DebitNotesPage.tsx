@@ -5,6 +5,7 @@ import { useERP } from '@/store/ERPContext'
 import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { exportToExcel } from '@/lib/export-utils'
 import type { DebitNote } from '@/types/erp'
+import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Button } from '@/components/ui/button'
@@ -13,10 +14,11 @@ import { Input, Select } from '@/components/ui/input'
 
 export function DebitNotesPage() {
   const navigate = useNavigate()
-  const { state, can, recordDownload, notify } = useERP()
+  const { state, can, bulkUpdateDebitNoteStatus, recordDownload, notify } = useERP()
 
   const [search, setSearch] = useState('')
   const [kindFilter, setKindFilter] = useState('ALL')
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [viewing, setViewing] = useState<DebitNote | null>(null)
 
   const vendorMap = useMemo(() => new Map(state.suppliers.map((s) => [s.id, s])), [state.suppliers])
@@ -80,6 +82,15 @@ export function DebitNotesPage() {
     { key: 'tot', header: 'Total', align: 'right', render: (d) => <span className="font-semibold">{formatINR(d.totalAmount)}</span> },
     { key: 'st', header: 'Status', render: (d) => <StatusBadge status={d.status} /> },
   ]
+
+  const bulkDebitNoteStatusOptions = useMemo<BulkStatusOption[]>(() => {
+    if (!can('debitNotes', 'edit')) return []
+    return [
+      { value: 'Open', label: 'Open' },
+      { value: 'Adjusted', label: 'Adjusted' },
+      { value: 'Cancelled', label: 'Cancelled' },
+    ]
+  }, [can])
 
   return (
     <>
@@ -149,7 +160,29 @@ export function DebitNotesPage() {
           </Select>
         </div>
 
-        <DataTable data={filtered} columns={columns} keyExtractor={(d) => d.id} onRowClick={(d) => setViewing(d)} />
+        <DataTable
+          data={filtered}
+          columns={columns}
+          keyExtractor={(d) => d.id}
+          pageSize={50}
+          itemLabel="debit note(s)"
+          selectable
+          selectedKeys={selectedKeys}
+          onSelectionChange={setSelectedKeys}
+          bulkBar={
+            <BulkStatusBar
+              selectedCount={selectedKeys.size}
+              itemLabel="debit note(s)"
+              statusOptions={bulkDebitNoteStatusOptions}
+              onApplyStatus={(status) => {
+                bulkUpdateDebitNoteStatus(Array.from(selectedKeys), status as DebitNote['status'])
+                setSelectedKeys(new Set())
+              }}
+              onClearSelection={() => setSelectedKeys(new Set())}
+            />
+          }
+          onRowClick={(d) => setViewing(d)}
+        />
       </div>
 
       {/* Details Modal */}

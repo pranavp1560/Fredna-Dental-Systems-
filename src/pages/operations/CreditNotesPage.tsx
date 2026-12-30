@@ -5,6 +5,7 @@ import { useERP } from '@/store/ERPContext'
 import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { exportToExcel } from '@/lib/export-utils'
 import type { CreditNote } from '@/types/erp'
+import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Button } from '@/components/ui/button'
@@ -13,10 +14,11 @@ import { Input, Select } from '@/components/ui/input'
 
 export function CreditNotesPage() {
   const navigate = useNavigate()
-  const { state, can, recordDownload, notify } = useERP()
+  const { state, can, bulkUpdateCreditNoteStatus, recordDownload, notify } = useERP()
 
   const [search, setSearch] = useState('')
   const [kindFilter, setKindFilter] = useState('ALL')
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [viewing, setViewing] = useState<CreditNote | null>(null)
 
   const customerMap = useMemo(() => new Map(state.customers.map((c) => [c.id, c])), [state.customers])
@@ -80,6 +82,15 @@ export function CreditNotesPage() {
     { key: 'tot', header: 'Total', align: 'right', render: (c) => <span className="font-semibold">{formatINR(c.totalAmount)}</span> },
     { key: 'st', header: 'Status', render: (c) => <StatusBadge status={c.status} /> },
   ]
+
+  const bulkCreditNoteStatusOptions = useMemo<BulkStatusOption[]>(() => {
+    if (!can('creditNotes', 'edit')) return []
+    return [
+      { value: 'Open', label: 'Open' },
+      { value: 'Adjusted', label: 'Adjusted' },
+      { value: 'Cancelled', label: 'Cancelled' },
+    ]
+  }, [can])
 
   return (
     <>
@@ -149,7 +160,29 @@ export function CreditNotesPage() {
           </Select>
         </div>
 
-        <DataTable data={filtered} columns={columns} keyExtractor={(c) => c.id} onRowClick={(c) => setViewing(c)} />
+        <DataTable
+          data={filtered}
+          columns={columns}
+          keyExtractor={(c) => c.id}
+          pageSize={50}
+          itemLabel="credit note(s)"
+          selectable
+          selectedKeys={selectedKeys}
+          onSelectionChange={setSelectedKeys}
+          bulkBar={
+            <BulkStatusBar
+              selectedCount={selectedKeys.size}
+              itemLabel="credit note(s)"
+              statusOptions={bulkCreditNoteStatusOptions}
+              onApplyStatus={(status) => {
+                bulkUpdateCreditNoteStatus(Array.from(selectedKeys), status as CreditNote['status'])
+                setSelectedKeys(new Set())
+              }}
+              onClearSelection={() => setSelectedKeys(new Set())}
+            />
+          }
+          onRowClick={(c) => setViewing(c)}
+        />
       </div>
 
       {/* Details Modal */}

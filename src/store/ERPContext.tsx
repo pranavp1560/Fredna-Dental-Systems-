@@ -13,6 +13,7 @@ import type {
   GoodsReceiptNote,
   ImportFeedItem,
   ImportFeedStatus,
+  InvoicePaymentStatus,
   LineItemBase,
   ModuleKey,
   PaymentAllocation,
@@ -196,6 +197,7 @@ interface ERPContextValue {
   ) => { ok: boolean; message: string }
   convertOrderToInvoice: (orderId: string) => SalesInvoice | null
   cancelSalesOrder: (orderId: string) => void
+  bulkUpdateOrderStatus: (orderIds: string[], status: SalesOrderStatus) => void
 
   // Surgical Guide Module
   addSurgicalGuideProduct: (sgp: Omit<SurgicalGuideProduct, 'id'>) => SurgicalGuideProduct
@@ -210,6 +212,7 @@ interface ERPContextValue {
   updateSurgicalGuide: (guide: SurgicalGuideOrder, adjustmentReason?: string) => { ok: boolean; message: string }
   approveSurgicalGuide: (guideId: string) => { ok: boolean; message: string }
   convertSurgicalGuideToInvoice: (guideId: string) => SalesInvoice | null
+  bulkUpdateSurgicalGuideStatus: (guideIds: string[], status: SurgicalGuideOrder['orderStatus']) => void
   importSurgicalGuides: (
     rows: Array<
       Omit<
@@ -250,6 +253,7 @@ interface ERPContextValue {
   }) => SalesInvoice
   duplicateSalesInvoice: (invoiceId: string) => SalesInvoice | null
   cancelSalesInvoice: (invoiceId: string) => void
+  bulkUpdateInvoiceStatus: (invoiceIds: string[], status: InvoicePaymentStatus) => void
 
   // Receipts & Payments
   recordCustomerReceipt: (payload: {
@@ -389,6 +393,9 @@ interface ERPContextValue {
     }
   ) => { ok: boolean; message: string }
   reversePurchaseInvoice: (purchaseId: string) => { ok: boolean; message: string }
+  bulkUpdatePurchaseStatus: (purchaseIds: string[], status: PurchaseInvoice['status']) => void
+  bulkUpdateCreditNoteStatus: (creditNoteIds: string[], status: CreditNote['status']) => void
+  bulkUpdateDebitNoteStatus: (debitNoteIds: string[], status: DebitNote['status']) => void
   importPurchases: (
     rows: Array<{
       supplierId: string
@@ -1398,6 +1405,61 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     })
   }
 
+  const bulkUpdateOrderStatus: ERPContextValue['bulkUpdateOrderStatus'] = (orderIds, targetStatus) => {
+    if (orderIds.length === 0) return
+    runDbTask('Bulk Update Orders', async () => {
+      let updated = 0
+      let skipped = 0
+      const today = toISODate(new Date())
+      for (const id of orderIds) {
+        const ord = state.salesOrders.find((o) => o.id === id)
+        if (!ord || ord.status === targetStatus) {
+          skipped++
+          continue
+        }
+        if (targetStatus === 'Approved') {
+          if (ord.status !== 'Draft') {
+            skipped++
+            continue
+          }
+          const { error } = await supabase.rpc('approve_sales_order', { p_order_id: id })
+          if (error) throw error
+          updated++
+        } else if (targetStatus === 'Invoiced') {
+          if (ord.status !== 'Approved') {
+            skipped++
+            continue
+          }
+          const { error } = await supabase.rpc('convert_order_to_invoice', {
+            p_order_id: id,
+            p_invoice_date: today,
+          })
+          if (error) throw error
+          updated++
+        } else if (targetStatus === 'Cancelled') {
+          if (ord.status === 'Invoiced') {
+            skipped++
+            continue
+          }
+          const { error } = await supabase.rpc('cancel_sales_order', {
+            p_order_id: id,
+            p_reason: 'Bulk cancelled from Orders page',
+          })
+          if (error) throw error
+          updated++
+        } else {
+          const { error } = await supabase.from('sales_orders').update({ status: targetStatus }).eq('id', id)
+          if (error) throw error
+          updated++
+        }
+      }
+      notify(
+        'Orders Updated',
+        `Changed ${updated} order(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
+      )
+    })
+  }
+
   const convertOrderToInvoice: ERPContextValue['convertOrderToInvoice'] = (orderId) => {
     const ord = state.salesOrders.find((o) => o.id === orderId)
     if (!ord) return null
@@ -1602,6 +1664,53 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     return { ok: true, message: 'Approving...' }
   }
 
+  const bulkUpdateSurgicalGuideStatus: ERPContextValue['bulkUpdateSurgicalGuideStatus'] = (guideIds, targetStatus) => {
+    if (guideIds.length === 0) return
+    runDbTask('Bulk Update Surgical Guides', async () => {
+      let updated = 0
+      let skipped = 0
+      const today = toISODate(new Date())
+      for (const id of guideIds) {
+        const sg = state.surgicalGuides.find((g) => g.id === id)
+        if (!sg || sg.orderStatus === targetStatus) {
+          skipped++
+          continue
+        }
+        if (targetStatus === 'Approved') {
+          if (sg.orderStatus !== 'Draft') {
+            skipped++
+            continue
+          }
+          const { error } = await supabase.rpc('approve_surgical_guide', { p_guide_id: id })
+          if (error) throw error
+          updated++
+        } else if (targetStatus === 'Invoiced') {
+          if (sg.orderStatus !== 'Approved') {
+            skipped++
+            continue
+          }
+          const { error } = await supabase.rpc('convert_surgical_guide_to_invoice', {
+            p_guide_id: id,
+            p_invoice_date: today,
+          })
+          if (error) throw error
+          updated++
+        } else {
+          const { error } = await supabase
+            .from('surgical_guide_orders')
+            .update({ order_status: targetStatus })
+            .eq('id', id)
+          if (error) throw error
+          updated++
+        }
+      }
+      notify(
+        'Surgical Guides Updated',
+        `Changed ${updated} surgical guide(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
+      )
+    })
+  }
+
   const convertSurgicalGuideToInvoice: ERPContextValue['convertSurgicalGuideToInvoice'] = (guideId) => {
     const sg = state.surgicalGuides.find((g) => g.id === guideId)
     if (!sg) return null
@@ -1689,6 +1798,47 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     })
   }
 
+  const bulkUpdateInvoiceStatus: ERPContextValue['bulkUpdateInvoiceStatus'] = (invoiceIds, targetStatus) => {
+    if (invoiceIds.length === 0) return
+    runDbTask('Bulk Update Invoices', async () => {
+      let updated = 0
+      let skipped = 0
+      if (targetStatus === 'Cancelled') {
+        for (const id of invoiceIds) {
+          const inv = state.salesInvoices.find((i) => i.id === id)
+          if (!inv || inv.status === 'Cancelled') {
+            skipped++
+            continue
+          }
+          const { error } = await supabase.rpc('cancel_sales_invoice', {
+            p_invoice_id: id,
+            p_reason: 'Bulk cancelled from Invoices page',
+          })
+          if (error) throw error
+          updated++
+        }
+      } else {
+        const eligibleIds = invoiceIds.filter((id) => {
+          const inv = state.salesInvoices.find((i) => i.id === id)
+          return inv && inv.status !== 'Cancelled' && inv.status !== targetStatus
+        })
+        skipped = invoiceIds.length - eligibleIds.length
+        if (eligibleIds.length > 0) {
+          const { error } = await supabase
+            .from('sales_invoices')
+            .update({ status: targetStatus })
+            .in('id', eligibleIds)
+          if (error) throw error
+          updated = eligibleIds.length
+        }
+      }
+      notify(
+        'Invoices Updated',
+        `Changed ${updated} invoice(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
+      )
+    })
+  }
+
   // ---------------------------------------------------------------------------
   // Purchases (Atomic Supabase RPCs)
   // ---------------------------------------------------------------------------
@@ -1756,6 +1906,91 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
       notify('Purchase Reversed', 'Inward stock reversed.', 'info')
     })
     return { ok: true, message: 'Reversing purchase...' }
+  }
+
+  const bulkUpdatePurchaseStatus: ERPContextValue['bulkUpdatePurchaseStatus'] = (purchaseIds, targetStatus) => {
+    if (purchaseIds.length === 0) return
+    runDbTask('Bulk Update Purchases', async () => {
+      let updated = 0
+      let skipped = 0
+      if (targetStatus === 'Reversed') {
+        for (const id of purchaseIds) {
+          const p = state.purchaseInvoices.find((x) => x.id === id)
+          if (!p || p.status === 'Reversed') {
+            skipped++
+            continue
+          }
+          const { error } = await supabase.rpc('reverse_purchase_invoice', {
+            p_purchase_id: id,
+            p_reason: 'Bulk reversed from Purchases page',
+          })
+          if (error) throw error
+          updated++
+        }
+      } else {
+        const eligibleIds = purchaseIds.filter((id) => {
+          const p = state.purchaseInvoices.find((x) => x.id === id)
+          return p && p.status !== 'Reversed' && p.status !== targetStatus
+        })
+        skipped = purchaseIds.length - eligibleIds.length
+        if (eligibleIds.length > 0) {
+          const { error } = await supabase
+            .from('purchase_invoices')
+            .update({ status: targetStatus })
+            .in('id', eligibleIds)
+          if (error) throw error
+          updated = eligibleIds.length
+        }
+      }
+      notify(
+        'Purchases Updated',
+        `Changed ${updated} purchase(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
+      )
+    })
+  }
+
+  const bulkUpdateCreditNoteStatus: ERPContextValue['bulkUpdateCreditNoteStatus'] = (creditNoteIds, targetStatus) => {
+    if (creditNoteIds.length === 0) return
+    runDbTask('Bulk Update Credit Notes', async () => {
+      const eligibleIds = creditNoteIds.filter((id) => {
+        const cn = state.creditNotes.find((x) => x.id === id)
+        return cn && cn.status !== targetStatus
+      })
+      const skipped = creditNoteIds.length - eligibleIds.length
+      if (eligibleIds.length > 0) {
+        const { error } = await supabase
+          .from('credit_notes')
+          .update({ status: targetStatus })
+          .in('id', eligibleIds)
+        if (error) throw error
+      }
+      notify(
+        'Credit Notes Updated',
+        `Changed ${eligibleIds.length} credit note(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
+      )
+    })
+  }
+
+  const bulkUpdateDebitNoteStatus: ERPContextValue['bulkUpdateDebitNoteStatus'] = (debitNoteIds, targetStatus) => {
+    if (debitNoteIds.length === 0) return
+    runDbTask('Bulk Update Debit Notes', async () => {
+      const eligibleIds = debitNoteIds.filter((id) => {
+        const dn = state.debitNotes.find((x) => x.id === id)
+        return dn && dn.status !== targetStatus
+      })
+      const skipped = debitNoteIds.length - eligibleIds.length
+      if (eligibleIds.length > 0) {
+        const { error } = await supabase
+          .from('debit_notes')
+          .update({ status: targetStatus })
+          .in('id', eligibleIds)
+        if (error) throw error
+      }
+      notify(
+        'Debit Notes Updated',
+        `Changed ${eligibleIds.length} debit note(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
+      )
+    })
   }
 
   const importPurchases: ERPContextValue['importPurchases'] = (rows) => {
@@ -2512,6 +2747,7 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         dispatchSalesOrder,
         convertOrderToInvoice,
         cancelSalesOrder,
+        bulkUpdateOrderStatus,
         addSurgicalGuideProduct,
         updateSurgicalGuideProduct,
         importSurgicalGuideProducts,
@@ -2519,6 +2755,7 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         updateSurgicalGuide,
         approveSurgicalGuide,
         convertSurgicalGuideToInvoice,
+        bulkUpdateSurgicalGuideStatus,
         importSurgicalGuides,
         addBankAccount,
         updateBankAccount,
@@ -2529,6 +2766,7 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         createSalesInvoice,
         duplicateSalesInvoice,
         cancelSalesInvoice,
+        bulkUpdateInvoiceStatus,
         recordCustomerReceipt,
         recordSupplierPayment,
         createCreditNote,
@@ -2541,6 +2779,9 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         createPurchaseInvoice,
         updatePurchaseInvoice,
         reversePurchaseInvoice,
+        bulkUpdatePurchaseStatus,
+        bulkUpdateCreditNoteStatus,
+        bulkUpdateDebitNoteStatus,
         importPurchases,
         recordPurchaseReturn,
         createStockAdjustment,

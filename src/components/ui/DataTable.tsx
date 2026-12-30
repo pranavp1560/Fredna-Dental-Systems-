@@ -1,9 +1,16 @@
 import React, { useCallback, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-const DEFAULT_PAGE_SIZE_OPTIONS = [12, 25, 50, 100, 200]
+const DEFAULT_PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 200]
 
 export interface ColumnDef<T> {
   key: string
@@ -19,12 +26,15 @@ interface DataTableProps<T> {
   columns: ColumnDef<T>[]
   keyExtractor: (row: T) => string
   pageSize?: number
+  itemLabel?: string
   emptyMessage?: string
   onRowClick?: (row: T) => void
   compact?: boolean
   selectable?: boolean
   selectedKeys?: Set<string>
   onSelectionChange?: (nextSelected: Set<string>) => void
+  bulkBar?: React.ReactNode
+  showFooterAlways?: boolean
 }
 
 export function DataTable<T>({
@@ -32,12 +42,15 @@ export function DataTable<T>({
   columns,
   keyExtractor,
   pageSize = 12,
+  itemLabel = 'record(s)',
   emptyMessage = 'No matching records found.',
   onRowClick,
   compact = false,
   selectable = false,
   selectedKeys,
   onSelectionChange,
+  bulkBar,
+  showFooterAlways = true,
 }: DataTableProps<T>) {
   const [sortKey, setSortKey] = useState<string | null>(null)
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
@@ -119,8 +132,9 @@ export function DataTable<T>({
   )
 
   return (
-    <div className="w-full overflow-hidden rounded-lg border border-brand-border bg-brand-surface shadow-card">
-      <div className="overflow-x-auto">
+    <div className="w-full rounded-lg border border-brand-border bg-brand-surface shadow-card">
+      {bulkBar}
+      <div className={cn('overflow-x-auto', !(selectedKeys && selectedKeys.size > 0 && bulkBar) && 'rounded-t-lg')}>
         <table className="w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-brand-border bg-brand-bg text-brand-text-secondary">
@@ -224,15 +238,57 @@ export function DataTable<T>({
         </table>
       </div>
 
-      {sortedData.length > pageSize && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-brand-border bg-brand-bg/80 px-3.5 py-2 text-xs text-brand-text-secondary no-print">
-          <div className="flex flex-wrap items-center gap-3">
-            <span>
-              Showing {(safePage - 1) * currentPageSize + 1}–{Math.min(safePage * currentPageSize, sortedData.length)} of{' '}
-              <strong className="text-brand-text">{sortedData.length}</strong> records
+      {(showFooterAlways || sortedData.length > pageSize) && (
+        <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-b-lg border-t border-brand-border bg-white px-4 py-2.5 text-xs text-brand-text-secondary shadow-[0_-2px_8px_rgba(15,23,42,0.06)] no-print">
+          <span>
+            Showing {pagedData.length} of {sortedData.length} {itemLabel}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage(1)}
+                aria-label="First page"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-brand-border bg-white text-brand-text transition-colors hover:bg-brand-bg disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronsLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                aria-label="Previous page"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-brand-border bg-white text-brand-text transition-colors hover:bg-brand-bg disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <span className="px-1.5 text-xs font-medium text-brand-text-secondary">
+              Page {safePage} of {totalPages}
             </span>
-            <label className="inline-flex items-center gap-1.5 text-[11px]">
-              <span>Rows:</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                aria-label="Next page"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-brand-border bg-white text-brand-text transition-colors hover:bg-brand-bg disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage(totalPages)}
+                aria-label="Last page"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-brand-border bg-white text-brand-text transition-colors hover:bg-brand-bg disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronsRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <label className="ml-1 inline-flex items-center gap-1.5 text-xs text-brand-text-secondary">
+              <span>Show</span>
               <select
                 value={currentPageSize}
                 onChange={(e) => {
@@ -240,7 +296,7 @@ export function DataTable<T>({
                   setPage(1)
                 }}
                 aria-label="Rows per page"
-                className="rounded border border-brand-border-strong bg-white px-1.5 py-0.5 text-[11px] font-medium text-brand-text"
+                className="h-7 rounded-md border border-brand-border bg-white px-2 text-xs font-medium text-brand-text focus:border-brand-blue focus:outline-none"
               >
                 {pageSizeOptions.map((sz) => (
                   <option key={sz} value={sz}>
@@ -248,28 +304,8 @@ export function DataTable<T>({
                   </option>
                 ))}
               </select>
+              <span>per page</span>
             </label>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              <ChevronLeft className="h-3.5 w-3.5" /> Prev
-            </Button>
-            <span className="px-2 font-medium text-brand-text">
-              Page {safePage} / {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              Next <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
           </div>
         </div>
       )}

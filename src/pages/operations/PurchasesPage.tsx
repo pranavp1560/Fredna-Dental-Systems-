@@ -5,6 +5,7 @@ import { useERP } from '@/store/ERPContext'
 import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { exportToExcel } from '@/lib/export-utils'
 import type { PurchaseInvoice } from '@/types/erp'
+import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Button } from '@/components/ui/button'
@@ -13,11 +14,12 @@ import { Input, Select } from '@/components/ui/input'
 
 export function PurchasesPage() {
   const navigate = useNavigate()
-  const { state, can, reversePurchaseInvoice, recordDownload, notify } = useERP()
+  const { state, can, reversePurchaseInvoice, bulkUpdatePurchaseStatus, recordDownload, notify } = useERP()
 
   const [search, setSearch] = useState('')
   const [vendorFilter, setVendorFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [viewing, setViewing] = useState<PurchaseInvoice | null>(null)
   const [confirmReverse, setConfirmReverse] = useState<PurchaseInvoice | null>(null)
 
@@ -97,6 +99,22 @@ export function PurchasesPage() {
     },
   ]
 
+  const bulkPurchaseStatusOptions = useMemo<BulkStatusOption[]>(() => {
+    const opts: BulkStatusOption[] = []
+    if (can('purchases', 'edit') || can('purchases', 'special')) {
+      opts.push(
+        { value: 'Paid', label: 'Paid' },
+        { value: 'Partially Paid', label: 'Partially Paid' },
+        { value: 'Unpaid', label: 'Unpaid' },
+        { value: 'Overdue', label: 'Overdue' }
+      )
+    }
+    if (can('purchases', 'special')) {
+      opts.push({ value: 'Reversed', label: 'Reversed' })
+    }
+    return opts
+  }, [can])
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -148,7 +166,29 @@ export function PurchasesPage() {
         </div>
       </div>
 
-      <DataTable data={filtered} columns={columns} keyExtractor={(p) => p.id} onRowClick={(p) => setViewing(p)} />
+      <DataTable
+        data={filtered}
+        columns={columns}
+        keyExtractor={(p) => p.id}
+        pageSize={50}
+        itemLabel="purchase(s)"
+        selectable
+        selectedKeys={selectedKeys}
+        onSelectionChange={setSelectedKeys}
+        bulkBar={
+          <BulkStatusBar
+            selectedCount={selectedKeys.size}
+            itemLabel="purchase(s)"
+            statusOptions={bulkPurchaseStatusOptions}
+            onApplyStatus={(status) => {
+              bulkUpdatePurchaseStatus(Array.from(selectedKeys), status as PurchaseInvoice['status'])
+              setSelectedKeys(new Set())
+            }}
+            onClearSelection={() => setSelectedKeys(new Set())}
+          />
+        }
+        onRowClick={(p) => setViewing(p)}
+      />
 
       {/* Purchase Details Modal */}
       <Dialog open={Boolean(viewing)} onOpenChange={(o) => !o && setViewing(null)}>

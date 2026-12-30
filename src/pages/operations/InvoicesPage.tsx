@@ -5,7 +5,8 @@ import { useERP } from '@/store/ERPContext'
 import { getInvoiceOutstanding, getInvoiceStatusComputed } from '@/lib/erp-engine'
 import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { downloadBulkInvoicesPDF, downloadInvoicePDF, exportToExcel } from '@/lib/export-utils'
-import type { SalesInvoice } from '@/types/erp'
+import type { InvoicePaymentStatus, SalesInvoice } from '@/types/erp'
+import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Badge } from '@/components/ui/badge'
@@ -15,7 +16,7 @@ import { Input, Select } from '@/components/ui/input'
 import { InvoicePrintView } from '@/components/sales/InvoicePrintView'
 
 export function InvoicesPage() {
-  const { state, can, recordDownload, notify } = useERP()
+  const { state, can, bulkUpdateInvoiceStatus, recordDownload, notify } = useERP()
   const [searchParams] = useSearchParams()
 
   const [search, setSearch] = useState('')
@@ -235,6 +236,20 @@ export function InvoicesPage() {
     },
   ]
 
+  const bulkInvoiceStatusOptions = useMemo<BulkStatusOption[]>(() => {
+    const opts: BulkStatusOption[] = []
+    if (can('invoices', 'edit') || can('invoices', 'special')) {
+      opts.push(
+        { value: 'Paid', label: 'Paid' },
+        { value: 'Partially Paid', label: 'Partially Paid' },
+        { value: 'Unpaid', label: 'Unpaid' },
+        { value: 'Overdue', label: 'Overdue' },
+        { value: 'Cancelled', label: 'Cancelled' }
+      )
+    }
+    return opts
+  }, [can])
+
   return (
     <>
       {/* Print-Only Container: Bulk OR Single A4 Invoice */}
@@ -333,9 +348,23 @@ export function InvoicesPage() {
           data={filtered}
           columns={columns}
           keyExtractor={(i) => i.id}
+          pageSize={50}
+          itemLabel="invoice(s)"
           selectable
           selectedKeys={selectedKeys}
           onSelectionChange={setSelectedKeys}
+          bulkBar={
+            <BulkStatusBar
+              selectedCount={selectedKeys.size}
+              itemLabel="invoice(s)"
+              statusOptions={bulkInvoiceStatusOptions}
+              onApplyStatus={(status) => {
+                bulkUpdateInvoiceStatus(Array.from(selectedKeys), status as InvoicePaymentStatus)
+                setSelectedKeys(new Set())
+              }}
+              onClearSelection={() => setSelectedKeys(new Set())}
+            />
+          }
           onRowClick={(i) => {
             setBulkPrintInvoices([])
             setViewingInvoice(i)
