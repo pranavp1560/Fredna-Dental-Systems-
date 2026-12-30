@@ -8,7 +8,6 @@ import {
   Layers,
   Plus,
   Printer,
-  Search,
   Upload,
 } from 'lucide-react'
 import { useERP } from '@/store/ERPContext'
@@ -16,11 +15,11 @@ import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { downloadBulkInvoicesPDF, downloadInvoicePDF } from '@/lib/export-utils'
 import type { SalesInvoice, SurgicalGuideOrder } from '@/types/erp'
 import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
+import { OperationsFilterBar, type DatePresetKey } from '@/components/shared/OperationsFilterBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input, Select } from '@/components/ui/input'
 import { SurgicalGuideInvoicePrintView } from '@/components/sales/SurgicalGuideInvoicePrintView'
 
 export function SurgicalGuidePage() {
@@ -38,6 +37,9 @@ export function SurgicalGuidePage() {
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [datePreset, setDatePreset] = useState<DatePresetKey>('')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [viewing, setViewing] = useState<SurgicalGuideOrder | null>(null)
   const [bulkPrintList, setBulkPrintList] = useState<SalesInvoice[]>([])
@@ -62,6 +64,8 @@ export function SurgicalGuidePage() {
     const q = search.trim().toLowerCase()
     return state.surgicalGuides.filter((g) => {
       if (statusFilter !== 'ALL' && g.orderStatus !== statusFilter) return false
+      if (fromDate && g.orderDate < fromDate) return false
+      if (toDate && g.orderDate > toDate) return false
       if (!q) return true
       const cname = customerMap.get(g.customerId)?.name.toLowerCase() || ''
       return (
@@ -73,7 +77,7 @@ export function SurgicalGuidePage() {
         cname.includes(q)
       )
     })
-  }, [state.surgicalGuides, statusFilter, search, customerMap])
+  }, [state.surgicalGuides, statusFilter, fromDate, toDate, search, customerMap])
 
   const selectedInvoiced = useMemo(
     () =>
@@ -336,23 +340,51 @@ export function SurgicalGuidePage() {
           }
         />
 
-        <div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-white p-3">
-          <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search guide #, customer, product, HSN or patient..."
-              className="pl-8"
-            />
-          </div>
-          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-44">
-            <option value="ALL">All Statuses</option>
-            <option value="Draft">Draft</option>
-            <option value="Approved">Approved</option>
-            <option value="Invoiced">Invoiced</option>
-          </Select>
-        </div>
+        <OperationsFilterBar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search guide #, customer, product, HSN or patient..."
+          groups={[
+            {
+              label: 'Status',
+              value: statusFilter,
+              onChange: setStatusFilter,
+              options: [
+                { value: 'Draft', label: 'Draft' },
+                { value: 'Approved', label: 'Approved' },
+                { value: 'Invoiced', label: 'Invoiced' },
+              ],
+            },
+          ]}
+          dateFilter={{
+            preset: datePreset,
+            fromDate,
+            toDate,
+            onPresetChange: (preset, range) => {
+              setDatePreset(preset)
+              setFromDate(range.from)
+              setToDate(range.to)
+            },
+            onFromDateChange: (val) => {
+              setDatePreset('')
+              setFromDate(val)
+            },
+            onToDateChange: (val) => {
+              setDatePreset('')
+              setToDate(val)
+            },
+          }}
+          hasActiveFilters={
+            Boolean(search) || statusFilter !== 'ALL' || Boolean(fromDate) || Boolean(toDate)
+          }
+          onResetAll={() => {
+            setSearch('')
+            setStatusFilter('ALL')
+            setDatePreset('')
+            setFromDate('')
+            setToDate('')
+          }}
+        />
 
         <DataTable
           data={filtered}

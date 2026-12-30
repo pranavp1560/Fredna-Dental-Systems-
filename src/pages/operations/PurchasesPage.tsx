@@ -1,16 +1,17 @@
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Download, Edit3, Plus, RotateCcw, Search, Upload } from 'lucide-react'
+import { Download, Edit3, Plus, RotateCcw, Upload } from 'lucide-react'
 import { useERP } from '@/store/ERPContext'
 import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { exportToExcel } from '@/lib/export-utils'
 import type { PurchaseInvoice } from '@/types/erp'
 import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
+import { OperationsFilterBar, type DatePresetKey } from '@/components/shared/OperationsFilterBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input, Select } from '@/components/ui/input'
+import { Select } from '@/components/ui/input'
 
 export function PurchasesPage() {
   const navigate = useNavigate()
@@ -19,6 +20,9 @@ export function PurchasesPage() {
   const [search, setSearch] = useState('')
   const [vendorFilter, setVendorFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [datePreset, setDatePreset] = useState<DatePresetKey>('')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [viewing, setViewing] = useState<PurchaseInvoice | null>(null)
   const [confirmReverse, setConfirmReverse] = useState<PurchaseInvoice | null>(null)
@@ -30,6 +34,8 @@ export function PurchasesPage() {
     return state.purchaseInvoices.filter((p) => {
       if (vendorFilter !== 'ALL' && p.supplierId !== vendorFilter) return false
       if (statusFilter !== 'ALL' && p.status !== statusFilter) return false
+      if (fromDate && p.billDate < fromDate) return false
+      if (toDate && p.billDate > toDate) return false
       if (!q) return true
       const vname = vendorMap.get(p.supplierId)?.name.toLowerCase() || ''
       return (
@@ -38,7 +44,7 @@ export function PurchasesPage() {
         vname.includes(q)
       )
     })
-  }, [state.purchaseInvoices, vendorFilter, statusFilter, search, vendorMap])
+  }, [state.purchaseInvoices, vendorFilter, statusFilter, fromDate, toDate, search, vendorMap])
 
   const handleDownloadPurchases = () => {
     const rows = filtered.map((p) => ({
@@ -141,30 +147,78 @@ export function PurchasesPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-12">
-        <div className="relative sm:col-span-5">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search purchase #, vendor invoice # or vendor..." className="pl-8" />
-        </div>
-        <div className="sm:col-span-4">
-          <Select value={vendorFilter} onChange={(e) => setVendorFilter(e.target.value)}>
-            <option value="ALL">All Vendors</option>
-            {state.suppliers.map((s) => (
-              <option key={s.id} value={s.id}>{s.name}</option>
-            ))}
-          </Select>
-        </div>
-        <div className="sm:col-span-3">
-          <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="ALL">All Statuses</option>
-            <option value="Paid">Paid</option>
-            <option value="Partially Paid">Partially Paid</option>
-            <option value="Unpaid">Unpaid</option>
-            <option value="Overdue">Overdue</option>
-            <option value="Reversed">Reversed</option>
-          </Select>
-        </div>
-      </div>
+      <OperationsFilterBar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search purchase #, vendor invoice # or vendor..."
+        groups={[
+          {
+            label: 'Status',
+            value: statusFilter,
+            onChange: setStatusFilter,
+            options: [
+              { value: 'Paid', label: 'Paid' },
+              { value: 'Partially Paid', label: 'Partially Paid' },
+              { value: 'Unpaid', label: 'Unpaid' },
+              { value: 'Overdue', label: 'Overdue' },
+              { value: 'Reversed', label: 'Reversed' },
+            ],
+          },
+        ]}
+        dateFilter={{
+          preset: datePreset,
+          fromDate,
+          toDate,
+          onPresetChange: (preset, range) => {
+            setDatePreset(preset)
+            setFromDate(range.from)
+            setToDate(range.to)
+          },
+          onFromDateChange: (val) => {
+            setDatePreset('')
+            setFromDate(val)
+          },
+          onToDateChange: (val) => {
+            setDatePreset('')
+            setToDate(val)
+          },
+        }}
+        advancedActiveCount={vendorFilter !== 'ALL' ? 1 : 0}
+        advancedFilters={
+          <div className="sm:col-span-6">
+            <label className="mb-1 block text-[11px] font-medium text-brand-text-secondary">
+              Vendor
+            </label>
+            <Select
+              value={vendorFilter}
+              onChange={(e) => setVendorFilter(e.target.value)}
+              className="h-8 bg-white text-xs"
+            >
+              <option value="ALL">All Vendors</option>
+              {state.suppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        }
+        hasActiveFilters={
+          Boolean(search) ||
+          vendorFilter !== 'ALL' ||
+          statusFilter !== 'ALL' ||
+          Boolean(fromDate) ||
+          Boolean(toDate)
+        }
+        onResetAll={() => {
+          setSearch('')
+          setVendorFilter('ALL')
+          setStatusFilter('ALL')
+          setDatePreset('')
+          setFromDate('')
+          setToDate('')
+        }}
+      />
 
       <DataTable
         data={filtered}

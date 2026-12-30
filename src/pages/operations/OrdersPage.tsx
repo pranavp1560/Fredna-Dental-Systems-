@@ -7,7 +7,6 @@ import {
   FileText,
   Lock,
   Plus,
-  Search,
   Upload,
 } from 'lucide-react'
 import { useERP } from '@/store/ERPContext'
@@ -15,13 +14,13 @@ import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { exportToExcel } from '@/lib/export-utils'
 import type { SalesOrder, SalesOrderStatus } from '@/types/erp'
 import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
+import { OperationsFilterBar, type DatePresetKey } from '@/components/shared/OperationsFilterBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input, Select } from '@/components/ui/input'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export function OrdersPage() {
   const {
@@ -36,9 +35,10 @@ export function OrdersPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const [tab, setTab] = useState<'ALL' | 'Draft' | 'Approved' | 'Invoiced'>('ALL')
+  const [tab, setTab] = useState<'ALL' | 'Draft' | 'Approved' | 'Invoiced' | 'Cancelled'>('ALL')
   const [search, setSearch] = useState('')
   const [customerFilter, setCustomerFilter] = useState('ALL')
+  const [datePreset, setDatePreset] = useState<DatePresetKey>('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
@@ -81,6 +81,7 @@ export function OrdersPage() {
       draft: state.salesOrders.filter((o) => o.status === 'Draft').length,
       approved: state.salesOrders.filter((o) => o.status === 'Approved').length,
       invoiced: state.salesOrders.filter((o) => o.status === 'Invoiced').length,
+      cancelled: state.salesOrders.filter((o) => o.status === 'Cancelled').length,
     }),
     [state.salesOrders]
   )
@@ -240,42 +241,77 @@ export function OrdersPage() {
         }
       />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-        <TabsList>
-          <TabsTrigger value="ALL">All Orders ({counts.all})</TabsTrigger>
-          <TabsTrigger value="Draft">Draft ({counts.draft})</TabsTrigger>
-          <TabsTrigger value="Approved">Approved ({counts.approved})</TabsTrigger>
-          <TabsTrigger value="Invoiced">Invoiced ({counts.invoiced})</TabsTrigger>
-        </TabsList>
-      </Tabs>
-
-      <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-12">
-        <div className="relative sm:col-span-4">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search order #, invoice # or customer..."
-            className="pl-8"
-          />
-        </div>
-        <div className="sm:col-span-4">
-          <Select value={customerFilter} onChange={(e) => setCustomerFilter(e.target.value)}>
-            <option value="ALL">All Customers</option>
-            {state.customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="sm:col-span-2">
-          <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} title="From Date" />
-        </div>
-        <div className="sm:col-span-2">
-          <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} title="To Date" />
-        </div>
-      </div>
+      <OperationsFilterBar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search order #, invoice # or customer..."
+        groups={[
+          {
+            label: 'Status',
+            value: tab,
+            onChange: (v) => setTab(v as typeof tab),
+            options: [
+              { value: 'Draft', label: 'Draft', count: counts.draft },
+              { value: 'Approved', label: 'Approved', count: counts.approved },
+              { value: 'Invoiced', label: 'Invoiced', count: counts.invoiced },
+              { value: 'Cancelled', label: 'Cancelled', count: counts.cancelled },
+            ],
+          },
+        ]}
+        dateFilter={{
+          preset: datePreset,
+          fromDate,
+          toDate,
+          onPresetChange: (preset, range) => {
+            setDatePreset(preset)
+            setFromDate(range.from)
+            setToDate(range.to)
+          },
+          onFromDateChange: (val) => {
+            setDatePreset('')
+            setFromDate(val)
+          },
+          onToDateChange: (val) => {
+            setDatePreset('')
+            setToDate(val)
+          },
+        }}
+        advancedActiveCount={customerFilter !== 'ALL' ? 1 : 0}
+        advancedFilters={
+          <div className="sm:col-span-6">
+            <label className="mb-1 block text-[11px] font-medium text-brand-text-secondary">
+              Customer
+            </label>
+            <Select
+              value={customerFilter}
+              onChange={(e) => setCustomerFilter(e.target.value)}
+              className="h-8 bg-white text-xs"
+            >
+              <option value="ALL">All Customers</option>
+              {state.customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        }
+        hasActiveFilters={
+          Boolean(search) ||
+          tab !== 'ALL' ||
+          customerFilter !== 'ALL' ||
+          Boolean(fromDate) ||
+          Boolean(toDate)
+        }
+        onResetAll={() => {
+          setSearch('')
+          setTab('ALL')
+          setCustomerFilter('ALL')
+          setDatePreset('')
+          setFromDate('')
+          setToDate('')
+        }}
+      />
 
       <DataTable
         data={filtered}

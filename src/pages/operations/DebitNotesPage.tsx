@@ -1,16 +1,16 @@
 import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Download, Plus, Printer, Search, Upload } from 'lucide-react'
+import { Download, Plus, Printer, Upload } from 'lucide-react'
 import { useERP } from '@/store/ERPContext'
 import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { exportToExcel } from '@/lib/export-utils'
 import type { DebitNote } from '@/types/erp'
 import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
+import { OperationsFilterBar, type DatePresetKey } from '@/components/shared/OperationsFilterBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input, Select } from '@/components/ui/input'
 
 export function DebitNotesPage() {
   const navigate = useNavigate()
@@ -18,6 +18,10 @@ export function DebitNotesPage() {
 
   const [search, setSearch] = useState('')
   const [kindFilter, setKindFilter] = useState('ALL')
+  const [statusFilter, setStatusFilter] = useState('ALL')
+  const [datePreset, setDatePreset] = useState<DatePresetKey>('')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [viewing, setViewing] = useState<DebitNote | null>(null)
 
@@ -27,6 +31,9 @@ export function DebitNotesPage() {
     const q = search.trim().toLowerCase()
     return state.debitNotes.filter((d) => {
       if (kindFilter !== 'ALL' && d.noteKind !== kindFilter) return false
+      if (statusFilter !== 'ALL' && d.status !== statusFilter) return false
+      if (fromDate && d.date < fromDate) return false
+      if (toDate && d.date > toDate) return false
       if (!q) return true
       const vname = vendorMap.get(d.vendorId)?.name.toLowerCase() || ''
       return (
@@ -36,7 +43,7 @@ export function DebitNotesPage() {
         d.reason.toLowerCase().includes(q)
       )
     })
-  }, [state.debitNotes, kindFilter, search, vendorMap])
+  }, [state.debitNotes, kindFilter, statusFilter, fromDate, toDate, search, vendorMap])
 
   const handleDownload = () => {
     const rows = filtered.map((d) => ({
@@ -143,22 +150,65 @@ export function DebitNotesPage() {
           }
         />
 
-        <div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-white p-3">
-          <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search DN #, vendor, purchase ref or reason..."
-              className="pl-8"
-            />
-          </div>
-          <Select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)} className="w-52">
-            <option value="ALL">All Debit Note Types</option>
-            <option value="Goods Return">Goods Return (Stock -)</option>
-            <option value="Financial Adjustment">Financial Adjustment</option>
-          </Select>
-        </div>
+        <OperationsFilterBar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search DN #, vendor, purchase ref or reason..."
+          groups={[
+            {
+              label: 'Status',
+              value: statusFilter,
+              onChange: setStatusFilter,
+              options: [
+                { value: 'Open', label: 'Open' },
+                { value: 'Adjusted', label: 'Adjusted' },
+                { value: 'Cancelled', label: 'Cancelled' },
+              ],
+            },
+            {
+              label: 'Type',
+              value: kindFilter,
+              onChange: setKindFilter,
+              options: [
+                { value: 'Goods Return', label: 'Goods Return' },
+                { value: 'Financial Adjustment', label: 'Financial Adj.' },
+              ],
+            },
+          ]}
+          dateFilter={{
+            preset: datePreset,
+            fromDate,
+            toDate,
+            onPresetChange: (preset, range) => {
+              setDatePreset(preset)
+              setFromDate(range.from)
+              setToDate(range.to)
+            },
+            onFromDateChange: (val) => {
+              setDatePreset('')
+              setFromDate(val)
+            },
+            onToDateChange: (val) => {
+              setDatePreset('')
+              setToDate(val)
+            },
+          }}
+          hasActiveFilters={
+            Boolean(search) ||
+            kindFilter !== 'ALL' ||
+            statusFilter !== 'ALL' ||
+            Boolean(fromDate) ||
+            Boolean(toDate)
+          }
+          onResetAll={() => {
+            setSearch('')
+            setKindFilter('ALL')
+            setStatusFilter('ALL')
+            setDatePreset('')
+            setFromDate('')
+            setToDate('')
+          }}
+        />
 
         <DataTable
           data={filtered}

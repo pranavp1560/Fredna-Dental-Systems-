@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { FileDown, Layers, Printer, Search } from 'lucide-react'
+import { FileDown, Layers, Printer } from 'lucide-react'
 import { useERP } from '@/store/ERPContext'
 import { getInvoiceOutstanding, getInvoiceStatusComputed } from '@/lib/erp-engine'
 import { formatDate, formatINR, toISODate } from '@/lib/formatters'
 import { downloadBulkInvoicesPDF, downloadInvoicePDF, exportToExcel } from '@/lib/export-utils'
 import type { InvoicePaymentStatus, SalesInvoice } from '@/types/erp'
 import { BulkStatusBar, type BulkStatusOption } from '@/components/shared/BulkStatusBar'
+import { OperationsFilterBar, type DatePresetKey } from '@/components/shared/OperationsFilterBar'
 import { PageHeader, StatusBadge } from '@/components/shared/PageHeader'
 import { DataTable, type ColumnDef } from '@/components/ui/DataTable'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { Input, Select } from '@/components/ui/input'
 import { InvoicePrintView } from '@/components/sales/InvoicePrintView'
 
 export function InvoicesPage() {
@@ -22,6 +22,7 @@ export function InvoicesPage() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [sourceFilter, setSourceFilter] = useState('ALL')
+  const [datePreset, setDatePreset] = useState<DatePresetKey>('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
@@ -310,39 +311,67 @@ export function InvoicesPage() {
         />
 
         {/* Filters */}
-        <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-12">
-          <div className="relative sm:col-span-4">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search invoice #, order #, guide # or customer..."
-              className="pl-8"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <Select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
-              <option value="ALL">All Sources</option>
-              <option value="Order">Regular Orders</option>
-              <option value="Direct">Direct Invoices</option>
-            </Select>
-          </div>
-          <div className="sm:col-span-2">
-            <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="ALL">All Statuses</option>
-              <option value="Paid">Paid</option>
-              <option value="Partially Paid">Partially Paid</option>
-              <option value="Unpaid">Unpaid</option>
-              <option value="Overdue">Overdue</option>
-            </Select>
-          </div>
-          <div className="sm:col-span-2">
-            <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} title="From Date" />
-          </div>
-          <div className="sm:col-span-2">
-            <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} title="To Date" />
-          </div>
-        </div>
+        <OperationsFilterBar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search invoice #, order # or customer..."
+          groups={[
+            {
+              label: 'Status',
+              value: statusFilter,
+              onChange: setStatusFilter,
+              options: [
+                { value: 'Paid', label: 'Paid' },
+                { value: 'Partially Paid', label: 'Partially Paid' },
+                { value: 'Unpaid', label: 'Unpaid' },
+                { value: 'Overdue', label: 'Overdue' },
+                { value: 'Cancelled', label: 'Cancelled' },
+              ],
+            },
+            {
+              label: 'Source',
+              value: sourceFilter,
+              onChange: setSourceFilter,
+              options: [
+                { value: 'Order', label: 'Regular Orders' },
+                { value: 'Direct', label: 'Direct Invoices' },
+              ],
+            },
+          ]}
+          dateFilter={{
+            preset: datePreset,
+            fromDate,
+            toDate,
+            onPresetChange: (preset, range) => {
+              setDatePreset(preset)
+              setFromDate(range.from)
+              setToDate(range.to)
+            },
+            onFromDateChange: (val) => {
+              setDatePreset('')
+              setFromDate(val)
+            },
+            onToDateChange: (val) => {
+              setDatePreset('')
+              setToDate(val)
+            },
+          }}
+          hasActiveFilters={
+            Boolean(search) ||
+            statusFilter !== 'ALL' ||
+            sourceFilter !== 'ALL' ||
+            Boolean(fromDate) ||
+            Boolean(toDate)
+          }
+          onResetAll={() => {
+            setSearch('')
+            setStatusFilter('ALL')
+            setSourceFilter('ALL')
+            setDatePreset('')
+            setFromDate('')
+            setToDate('')
+          }}
+        />
 
         <DataTable
           data={filtered}
