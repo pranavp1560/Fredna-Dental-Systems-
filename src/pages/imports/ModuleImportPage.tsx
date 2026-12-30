@@ -713,19 +713,38 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
   }
 
   if (moduleSlug === 'customers') {
+    const validCustomerTypes = new Set<string>([
+      'Dental Clinic',
+      'Dentist',
+      'Hospital',
+      'Dealer',
+      'Distributor',
+      'Retail Customer',
+    ])
+
+    const getNextCustomerCode = (reserved: Set<string>, startNum: number): { code: string; nextNum: number } => {
+      let n = startNum
+      while (reserved.has(`c-${n}`)) {
+        n += 1
+      }
+      const code = `C-${n}`
+      reserved.add(code.toLowerCase())
+      return { code, nextNum: n + 1 }
+    }
+
     return (
       <ThreeStepImportPage<Omit<Customer, 'id'>>
         sectionLabel="Masters"
         backLabel="Customers"
         backPath="/customers"
         title="Import Customers"
-        subtitle="Bulk import Dental Clinics, Hospitals, and Dealers using the 3-step template and validation workflow."
+        subtitle="Bulk create or update Dental Clinics, Hospitals, and Dealers using the 3-step template and validation workflow."
         importType="Customers"
         moduleKey="customers"
         templateFilename="fds-customers-import-template"
         templateSampleRows={[
           {
-            Code: `C-${1050 + state.customers.length}`,
+            Code: '',
             'Customer Name': 'Kothrud Implant & Dental Care',
             Type: 'Dental Clinic',
             GSTIN: '27AABCK5511A1Z4',
@@ -740,64 +759,193 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
           },
         ]}
         instructionRows={[
-          { Column: 'Code', Required: 'Yes', Format: 'Unique Customer Code', Example: 'C-1050', Notes: 'Must be unique across Customers' },
-          { Column: 'Customer Name', Required: 'Yes', Format: 'Text', Example: 'Kothrud Implant & Dental Care', Notes: 'Clinic or dealer business name' },
-          { Column: 'Type', Required: 'No', Format: 'Dental Clinic | Dentist | Hospital | Dealer | Distributor', Example: 'Dental Clinic', Notes: 'Defaults to Dental Clinic' },
+          { Column: 'Code', Required: 'No', Format: 'Blank (auto) or Customer Code', Example: 'C-1001', Notes: 'Leave blank to auto-generate a new code. If an existing Code is entered, that customer will be updated.' },
+          { Column: 'Customer Name', Required: 'Yes (new)', Format: 'Text', Example: 'Kothrud Implant & Dental Care', Notes: 'Required for new customers; optional when updating by existing Code' },
+          { Column: 'Type', Required: 'No', Format: 'Dental Clinic | Dentist | Hospital | Dealer | Distributor | Retail Customer', Example: 'Dental Clinic', Notes: 'Defaults to Dental Clinic for new customers (preserves existing on update if blank)' },
           { Column: 'GSTIN', Required: 'No', Format: '15-char GSTIN', Example: '27AABCK5511A1Z4', Notes: 'Optional for unregistered parties' },
           { Column: 'Contact Person', Required: 'No', Format: 'Text', Example: 'Dr. Nikhil Joshi', Notes: 'Doctor / Purchase head' },
           { Column: 'Phone', Required: 'No', Format: 'Phone String', Example: '+91 98230 11223', Notes: 'Mobile / clinic phone' },
+          { Column: 'Email', Required: 'No', Format: 'Email', Example: 'desk@kothruddental.demo', Notes: 'Clinic / accounts email' },
           { Column: 'City', Required: 'No', Format: 'Text', Example: 'Pune', Notes: 'City name' },
+          { Column: 'State', Required: 'No', Format: 'Text', Example: 'Maharashtra', Notes: 'State name' },
           { Column: 'State Code', Required: 'No', Format: '2-digit Code', Example: '27', Notes: 'Drives CGST/SGST vs IGST' },
+          { Column: 'Address', Required: 'No', Format: 'Text', Example: 'Paud Road, Kothrud, Pune - 411038', Notes: 'Billing and shipping address' },
           { Column: 'Opening Balance', Required: 'No', Format: 'Number >= 0', Example: '0', Notes: 'Opening receivable balance' },
         ]}
         validationRules={[
-          'Customer Code and Customer Name are mandatory.',
-          'Customer Code cannot duplicate an existing customer or another row in the same workbook.',
-          'State Code defaults to 27 (Maharashtra) if omitted.',
+          'If Code is blank, the system automatically generates the next unique Customer Code (e.g. C-1002).',
+          'If Code matches an existing customer, that customer is updated instead of creating a duplicate (blank cells preserve existing values).',
+          'Duplicate Codes repeated within the same uploaded workbook are flagged and skipped.',
+          'Customer Name is mandatory for new customers.',
+          'State Code defaults to 27 (Maharashtra) for new customers if omitted.',
           'Opening Balance must be numeric and non-negative.',
         ]}
         validateRows={(rows) => {
+          const reservedCodes = new Set<string>()
+          let maxCodeNum = 1000
+          const recordMaxNum = (val: string) => {
+            const match = val.match(/^C-(\d+)$/i)
+            if (match) {
+              const num = Number(match[1])
+              if (!Number.isNaN(num) && num > maxCodeNum) maxCodeNum = num
+            }
+          }
+
+          for (const c of state.customers) {
+            const k = c.code.trim().toLowerCase()
+            if (k) {
+              reservedCodes.add(k)
+              recordMaxNum(c.code.trim())
+            }
+          }
+          for (const raw of rows) {
+            const explicit = String(getRowValue(raw, 'Code', 'Customer Code') ?? '').trim()
+            if (explicit) {
+              reservedCodes.add(explicit.toLowerCase())
+              recordMaxNum(explicit)
+            }
+          }
+
+          let nextAutoNum = maxCodeNum + 1
           const seen = new Set<string>()
+
           return rows.map((raw, idx) => {
             const rowNumber = idx + 2
-            const code = String(raw['Code'] || `C-IMP-${rowNumber}`).trim()
-            const name = String(raw['Customer Name'] || '').trim()
-            if (!name) return { rowNumber, raw, status: 'invalid', reason: 'Customer Name is required', summaryLabel: code }
-            if (customerByCode.has(code.toLowerCase()) || seen.has(code.toLowerCase())) {
-              return { rowNumber, raw, status: 'duplicate', reason: `Duplicate Customer Code "${code}"`, summaryLabel: `${code} — ${name}` }
+            const rawCode = String(getRowValue(raw, 'Code', 'Customer Code') ?? '').trim()
+            const rawName = String(getRowValue(raw, 'Customer Name', 'Name') ?? '').trim()
+            const existing = rawCode ? customerByCode.get(rawCode.toLowerCase()) : undefined
+
+            let code = rawCode
+            let isAutoCode = false
+            if (!code) {
+              const generated = getNextCustomerCode(reservedCodes, nextAutoNum)
+              code = generated.code
+              nextAutoNum = generated.nextNum
+              isAutoCode = true
+            } else if (existing) {
+              code = existing.code
             }
-            const openingBalance = Number(raw['Opening Balance'] || 0)
-            if (Number.isNaN(openingBalance) || openingBalance < 0) {
-              return { rowNumber, raw, status: 'invalid', reason: 'Opening Balance must be a non-negative number', summaryLabel: `${code} — ${name}` }
+
+            const name = rawName || existing?.name || ''
+            if (!name) {
+              return {
+                rowNumber,
+                raw,
+                status: 'invalid',
+                reason: 'Customer Name is required for new customers',
+                summaryLabel: isAutoCode ? `${code} (Auto)` : code,
+              }
             }
+
+            if (seen.has(code.toLowerCase())) {
+              return {
+                rowNumber,
+                raw,
+                status: 'duplicate',
+                reason: `Duplicate Customer Code "${code}" in uploaded workbook`,
+                summaryLabel: `${code} — ${name}`,
+              }
+            }
+
+            const rawType = String(getRowValue(raw, 'Type') ?? '').trim()
+            if (rawType && !validCustomerTypes.has(rawType)) {
+              return {
+                rowNumber,
+                raw,
+                status: 'invalid',
+                reason: `Invalid Customer Type "${rawType}"`,
+                summaryLabel: `${code} — ${name}`,
+              }
+            }
+
+            const rawOpeningBalance = String(getRowValue(raw, 'Opening Balance') ?? '').trim()
+            let openingBalance = existing ? existing.openingBalance : 0
+            if (rawOpeningBalance !== '') {
+              const parsedBal = Number(rawOpeningBalance)
+              if (Number.isNaN(parsedBal) || parsedBal < 0) {
+                return {
+                  rowNumber,
+                  raw,
+                  status: 'invalid',
+                  reason: 'Opening Balance must be a non-negative number',
+                  summaryLabel: `${code} — ${name}`,
+                }
+              }
+              openingBalance = parsedBal
+            }
+
             seen.add(code.toLowerCase())
-            const addr = String(raw['Address'] || `${raw['City'] || 'Mumbai'}, ${raw['State'] || 'Maharashtra'}`)
+
+            const rawGstin = String(getRowValue(raw, 'GSTIN') ?? '').trim()
+            const rawContact = String(getRowValue(raw, 'Contact Person') ?? '').trim()
+            const rawPhone = String(getRowValue(raw, 'Phone') ?? '').trim()
+            const rawEmail = String(getRowValue(raw, 'Email') ?? '').trim()
+            const rawCity = String(getRowValue(raw, 'City') ?? '').trim()
+            const rawState = String(getRowValue(raw, 'State') ?? '').trim()
+            const rawStateCode = String(getRowValue(raw, 'State Code') ?? '').trim()
+            const rawAddress = String(getRowValue(raw, 'Address') ?? '').trim()
+
+            const city = rawCity || existing?.city || 'Mumbai'
+            const stateName = rawState || existing?.state || 'Maharashtra'
+            const defaultAddr = `${city}, ${stateName}`
+
+            const summaryLabel = existing
+              ? `${code} — ${name} (Update Existing)`
+              : isAutoCode
+                ? `${code} (Auto) — ${name}`
+                : `${code} — ${name}`
+
             return {
               rowNumber,
               raw,
               status: 'valid',
-              summaryLabel: `${code} — ${name}`,
+              summaryLabel,
               parsed: {
                 code,
                 name,
-                type: (String(raw['Type'] || 'Dental Clinic') as CustomerType) || 'Dental Clinic',
-                gstin: String(raw['GSTIN'] || ''),
-                contactPerson: String(raw['Contact Person'] || 'Doctor'),
-                phone: String(raw['Phone'] || '+91 98200 00000'),
-                email: String(raw['Email'] || 'clinic@fredna.demo'),
-                billingAddress: addr,
-                shippingAddress: addr,
-                city: String(raw['City'] || 'Mumbai'),
-                state: String(raw['State'] || 'Maharashtra'),
-                stateCode: String(raw['State Code'] || '27').padStart(2, '0'),
-                creditLimit: 400000,
-                creditDays: 30,
+                type: (rawType ? (rawType as CustomerType) : existing?.type) || 'Dental Clinic',
+                gstin: rawGstin !== '' ? rawGstin : (existing?.gstin || ''),
+                contactPerson: rawContact !== '' ? rawContact : (existing?.contactPerson || 'Doctor'),
+                phone: rawPhone !== '' ? rawPhone : (existing?.phone || '+91 98200 00000'),
+                email: rawEmail !== '' ? rawEmail : (existing?.email || 'clinic@fredna.demo'),
+                billingAddress: rawAddress !== '' ? rawAddress : (existing?.billingAddress || defaultAddr),
+                shippingAddress: rawAddress !== '' ? rawAddress : (existing?.shippingAddress || defaultAddr),
+                city,
+                state: stateName,
+                stateCode: rawStateCode !== '' ? rawStateCode.padStart(2, '0') : (existing?.stateCode || '27'),
+                creditLimit: existing ? existing.creditLimit : 400000,
+                creditDays: existing ? existing.creditDays : 30,
                 openingBalance,
-                salesperson: 'Rohan Deshpande',
-                status: 'Active',
+                salesperson: existing ? existing.salesperson : 'Rohan Deshpande',
+                status: existing ? existing.status : 'Active',
               },
             }
           })
+        }}
+        renderValidationSummary={(validated) => {
+          let newCount = 0
+          let autoCodeCount = 0
+          let updateCount = 0
+          for (const r of validated) {
+            if (r.status !== 'valid') continue
+            if (r.summaryLabel.includes('(Update Existing)')) updateCount += 1
+            else {
+              newCount += 1
+              if (r.summaryLabel.includes('(Auto)')) autoCodeCount += 1
+            }
+          }
+          if (newCount === 0 && updateCount === 0) return null
+          return (
+            <div className="flex flex-wrap gap-4 border-t border-slate-200 pt-2 text-[11px] font-medium text-slate-700">
+              <span className="text-emerald-700">
+                New Customers to Create: {newCount}
+                {autoCodeCount > 0 ? ` (${autoCodeCount} auto-coded)` : ''}
+              </span>
+              <span className="text-blue-700">
+                Existing Customers to Update: {updateCount}
+              </span>
+            </div>
+          )
         }}
         onConfirmImport={(items) => importCustomers(items)}
       />

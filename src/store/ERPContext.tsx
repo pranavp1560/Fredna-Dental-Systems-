@@ -1164,10 +1164,14 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const importCustomers: ERPContextValue['importCustomers'] = (rows) => {
     runDbTask('Import Customers', async () => {
-      await chunkedUpsert(
-        'customers',
-        rows.map((c) => ({
-          code: c.code,
+      const existingByCode = new Map(state.customers.map((c) => [c.code.trim().toLowerCase(), c]))
+      const toInsert: Array<Record<string, unknown>> = []
+      const toUpdate: Array<{ id: string; payload: Record<string, unknown> }> = []
+
+      for (const c of rows) {
+        const existing = existingByCode.get(c.code.trim().toLowerCase())
+        const basePayload: Record<string, unknown> = {
+          code: existing ? existing.code : c.code,
           name: c.name,
           type: c.type,
           gstin: c.gstin || '',
@@ -1183,12 +1187,26 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
           credit_days: c.creditDays || 30,
           opening_balance: c.openingBalance || 0,
           status: c.status || 'Active',
-          created_by: authUser?.id || null,
-        })),
-        'code',
-        200
-      )
-      notify('Customers Imported', `${rows.length} customer(s) saved.`)
+        }
+        if (existing) {
+          toUpdate.push({ id: existing.id, payload: basePayload })
+        } else {
+          toInsert.push({ ...basePayload, created_by: authUser?.id || null })
+        }
+      }
+
+      if (toInsert.length > 0) {
+        await chunkedUpsert('customers', toInsert, 'code', 200)
+      }
+      for (const item of toUpdate) {
+        const { error } = await supabase.from('customers').update(item.payload).eq('id', item.id)
+        if (error) throw error
+      }
+
+      const parts: string[] = []
+      if (toInsert.length > 0) parts.push(`${toInsert.length} created`)
+      if (toUpdate.length > 0) parts.push(`${toUpdate.length} updated`)
+      notify('Customers Imported', `${parts.join(', ') || '0 changes'}.`)
     })
     return rows.length
   }
