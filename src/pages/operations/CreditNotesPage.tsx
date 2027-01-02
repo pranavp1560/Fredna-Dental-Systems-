@@ -222,12 +222,14 @@ export function CreditNotesPage() {
           bulkBar={
             <BulkStatusBar
               selectedCount={selectedKeys.size}
+              totalCount={filtered.length}
               itemLabel="credit note(s)"
               statusOptions={bulkCreditNoteStatusOptions}
               onApplyStatus={(status) => {
                 bulkUpdateCreditNoteStatus(Array.from(selectedKeys), status as CreditNote['status'])
                 setSelectedKeys(new Set())
               }}
+              onSelectAllFiltered={() => setSelectedKeys(new Set(filtered.map((c) => c.id)))}
               onClearSelection={() => setSelectedKeys(new Set())}
             />
           }

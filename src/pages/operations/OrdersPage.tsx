@@ -325,12 +325,14 @@ export function OrdersPage() {
         bulkBar={
           <BulkStatusBar
             selectedCount={selectedKeys.size}
+            totalCount={filtered.length}
             itemLabel="order(s)"
             statusOptions={bulkOrderStatusOptions}
             onApplyStatus={(status) => {
               bulkUpdateOrderStatus(Array.from(selectedKeys), status as SalesOrderStatus)
               setSelectedKeys(new Set())
             }}
+            onSelectAllFiltered={() => setSelectedKeys(new Set(filtered.map((o) => o.id)))}
             onClearSelection={() => setSelectedKeys(new Set())}
           />
         }

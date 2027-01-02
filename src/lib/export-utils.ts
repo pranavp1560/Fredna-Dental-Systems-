@@ -292,7 +292,9 @@ export function exportCustomerLedgerPDF(params: {
     14 + (22 - ledgerLogoW) / 2,
     4.5 + (18 - ledgerLogoH) / 2,
     ledgerLogoW,
-    ledgerLogoH
+    ledgerLogoH,
+    'fds-logo',
+    'FAST'
   )
   doc.setTextColor(255, 255, 255)
   doc.setFont('helvetica', 'bold')
@@ -455,7 +457,7 @@ function renderInvoicePageToDoc(
   // 1. Clean White Header: Official FDS Logo + Company Info | GST TAX INVOICE Pill + Meta
   const logoH = 16.5
   const logoW = logoH * FDS_LOGO_ASPECT_RATIO
-  doc.addImage(FDS_LOGO_PDF_DATA_URL, 'PNG', m, 10, logoW, logoH)
+  doc.addImage(FDS_LOGO_PDF_DATA_URL, 'PNG', m, 10, logoW, logoH, 'fds-logo', 'FAST')
 
   const txLeft = m + logoW + 4
   doc.setTextColor(...NAVY)
@@ -1009,7 +1011,9 @@ function renderSurgicalGuideInvoicePageToDoc(
     x0 + (cBrandW - sgLogoW) / 2,
     yTop + (hHeader - sgLogoH) / 2,
     sgLogoW,
-    sgLogoH
+    sgLogoH,
+    'fds-logo',
+    'FAST'
   )
 
   // Middle: Company Details
@@ -1453,17 +1457,20 @@ export function downloadInvoicePDF(
 /**
  * Generates and downloads a multi-invoice A4 PDF bundle.
  */
-export function downloadBulkInvoicesPDF(
+export async function downloadBulkInvoicesPDF(
   invoices: SalesInvoice[],
   customerMap: Map<string, Customer>,
   company: CompanySettings,
   filename = 'fds-bulk-invoices.pdf',
   bankAccountMap?: Map<string, BankAccount>,
-  defaultBankAccount?: BankAccount
+  defaultBankAccount?: BankAccount,
+  onProgress?: (done: number, total: number) => void
 ) {
   if (invoices.length === 0) return
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
-  invoices.forEach((inv, idx) => {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true })
+  let lastYield = performance.now()
+  for (let idx = 0; idx < invoices.length; idx++) {
+    const inv = invoices[idx]
     if (idx > 0) doc.addPage()
     if (inv.surgicalGuideDetails && inv.items.length === 0) {
       const bank = (inv.bankAccountId ? bankAccountMap?.get(inv.bankAccountId) : undefined) || defaultBankAccount
@@ -1471,7 +1478,15 @@ export function downloadBulkInvoicesPDF(
     } else {
       renderInvoicePageToDoc(doc, inv, customerMap.get(inv.customerId), company)
     }
-  })
+    if (onProgress) {
+      const now = performance.now()
+      if (idx === invoices.length - 1 || now - lastYield >= 60) {
+        onProgress(idx + 1, invoices.length)
+        lastYield = now
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+    }
+  }
   doc.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`)
 }
 

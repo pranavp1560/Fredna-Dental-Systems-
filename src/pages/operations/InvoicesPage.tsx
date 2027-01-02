@@ -16,7 +16,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { InvoicePrintView } from '@/components/sales/InvoicePrintView'
 
 export function InvoicesPage() {
-  const { state, can, bulkUpdateInvoiceStatus, recordDownload, notify } = useERP()
+  const { state, can, bulkUpdateInvoiceStatus, setBulkProgress, recordDownload, notify } = useERP()
   const [searchParams] = useSearchParams()
 
   const [search, setSearch] = useState('')
@@ -90,29 +90,61 @@ export function InvoicesPage() {
       notify('Select Invoices', 'Select at least one invoice for bulk printing.', 'warning')
       return
     }
+    setBulkProgress({
+      title: 'Preparing Print View',
+      subtitle: `Rendering ${selectedInvoices.length} invoice(s)...`,
+      done: 0,
+      total: selectedInvoices.length,
+    })
     setViewingInvoice(null)
     setBulkPrintInvoices(selectedInvoices)
     setTimeout(() => {
+      setBulkProgress(null)
       window.print()
-    }, 150)
+    }, 350)
   }
 
-  const handleBulkDownloadPDF = () => {
+  const handleBulkDownloadPDF = async () => {
     if (selectedInvoices.length === 0) {
       notify('Select Invoices', 'Select at least one invoice to download.', 'warning')
       return
     }
     const fname = `fds-bulk-invoices-${toISODate()}.pdf`
-    downloadBulkInvoicesPDF(selectedInvoices, customerMap, state.companySettings, fname)
-    recordDownload({
-      fileName: fname,
-      fileType: 'Bulk Invoice PDF',
-      module: 'Invoices',
-      recordCount: selectedInvoices.length,
-      downloadKind: 'bulk-invoice-pdf',
-      payload: JSON.stringify(selectedInvoices.map((i) => i.id)),
-    })
-    notify('Bulk PDF Downloaded', `${selectedInvoices.length} invoices bundled into ${fname}.`)
+    try {
+      setBulkProgress({
+        title: 'Generating Bulk PDF',
+        subtitle: `Building ${selectedInvoices.length} invoice page(s)...`,
+        done: 0,
+        total: selectedInvoices.length,
+      })
+      await downloadBulkInvoicesPDF(
+        selectedInvoices,
+        customerMap,
+        state.companySettings,
+        fname,
+        undefined,
+        undefined,
+        (done, total) => {
+          setBulkProgress({
+            title: 'Generating Bulk PDF',
+            subtitle: `Building ${total} invoice page(s)...`,
+            done,
+            total,
+          })
+        }
+      )
+      recordDownload({
+        fileName: fname,
+        fileType: 'Bulk Invoice PDF',
+        module: 'Invoices',
+        recordCount: selectedInvoices.length,
+        downloadKind: 'bulk-invoice-pdf',
+        payload: JSON.stringify(selectedInvoices.map((i) => i.id)),
+      })
+      notify('Bulk PDF Downloaded', `${selectedInvoices.length} invoices bundled into ${fname}.`)
+    } finally {
+      setBulkProgress(null)
+    }
   }
 
   const handleExportExcel = () => {
@@ -385,12 +417,14 @@ export function InvoicesPage() {
           bulkBar={
             <BulkStatusBar
               selectedCount={selectedKeys.size}
+              totalCount={filtered.length}
               itemLabel="invoice(s)"
               statusOptions={bulkInvoiceStatusOptions}
               onApplyStatus={(status) => {
                 bulkUpdateInvoiceStatus(Array.from(selectedKeys), status as InvoicePaymentStatus)
                 setSelectedKeys(new Set())
               }}
+              onSelectAllFiltered={() => setSelectedKeys(new Set(filtered.map((i) => i.id)))}
               onClearSelection={() => setSelectedKeys(new Set())}
             />
           }

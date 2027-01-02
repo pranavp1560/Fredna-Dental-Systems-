@@ -43,6 +43,7 @@ import type {
   Warehouse,
 } from '@/types/erp'
 import { generateUniqueCode5, normalizeLookupKey } from '@/lib/catalog-codes'
+import type { BulkProgressState } from '@/components/shared/BulkProgressOverlay'
 
 export interface CatalogProductImportRow {
   sku: string
@@ -125,6 +126,8 @@ interface ERPContextValue {
   recordDownload: (entry: Omit<DownloadItem, 'id' | 'generatedAt' | 'generatedBy'>) => DownloadItem
   notify: (title: string, description?: string, type?: ToastMessage['type']) => void
   dismissToast: (id: string) => void
+  bulkProgress: BulkProgressState | null
+  setBulkProgress: React.Dispatch<React.SetStateAction<BulkProgressState | null>>
 
   // Products & Masters
   addProduct: (product: Omit<Product, 'id'>) => Product
@@ -470,6 +473,7 @@ function serializeItemsForRpc(items: LineItemBase[]) {
 export function ERPProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<ERPState>(createEmptyERPState)
   const [toasts, setToasts] = useState<ToastMessage[]>([])
+  const [bulkProgress, setBulkProgress] = useState<BulkProgressState | null>(null)
   const [authUser, setAuthUser] = useState<AppUser | null>(null)
   const [authRole, setAuthRole] = useState<RoleDefinition | null>(null)
   const [authSession, setAuthSession] = useState<AuthSession>({
@@ -630,6 +634,191 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         await refreshData()
       }
     })()
+  }
+
+  /**
+   * Executes per-row async operations with bounded concurrency and automatic
+   * retries so large bulk batches (e.g. 500+ records) complete consistently
+   * without aborting on a single transient failure, while reporting live progress.
+   */
+  const runBulkWithProgress = async <T,>(options: {
+    title: string
+    subtitle: string
+    items: T[]
+    skippedCount?: number
+    concurrency?: number
+    maxRetries?: number
+    worker: (item: T) => Promise<void>
+    doneTitle: string
+    itemLabel: string
+    targetStatus: string
+  }) => {
+    const {
+      title,
+      subtitle,
+      items,
+      skippedCount = 0,
+      concurrency = 6,
+      maxRetries = 2,
+      worker,
+      doneTitle,
+      itemLabel,
+      targetStatus,
+    } = options
+    const total = items.length + skippedCount
+    let done = skippedCount
+    let updated = 0
+    let failed = 0
+    let firstError = ''
+
+    let lastEmit = 0
+    const emit = (extraSubtitle?: string, force = false) => {
+      const now = performance.now()
+      if (!force && done < total && now - lastEmit < 80) return
+      lastEmit = now
+      setBulkProgress({
+        title,
+        subtitle: extraSubtitle || subtitle,
+        done,
+        total,
+        updated,
+        skipped: skippedCount,
+        failed,
+      })
+    }
+
+    emit(undefined, true)
+
+    try {
+      if (items.length > 0) {
+        let cursor = 0
+        const runner = async () => {
+          while (cursor < items.length) {
+            const idx = cursor++
+            const item = items[idx]
+            let attempt = 0
+            let ok = false
+            while (attempt <= maxRetries && !ok) {
+              try {
+                await worker(item)
+                ok = true
+                updated++
+              } catch (err) {
+                attempt++
+                if (attempt > maxRetries) {
+                  failed++
+                  if (!firstError) {
+                    firstError =
+                      err instanceof Error
+                        ? err.message
+                        : String((err as { message?: string })?.message || err)
+                  }
+                } else {
+                  await new Promise((r) => setTimeout(r, attempt === 1 ? 300 : 800))
+                }
+              }
+            }
+            done++
+            emit()
+          }
+        }
+        const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => runner())
+        await Promise.all(workers)
+      }
+
+      emit('Syncing updated records...', true)
+      await refreshData()
+
+      const parts = [`Changed ${updated} ${itemLabel} to ${targetStatus}`]
+      if (skippedCount > 0) parts.push(`${skippedCount} skipped`)
+      if (failed > 0) parts.push(`${failed} failed`)
+      notify(
+        doneTitle,
+        `${parts.join(', ')}.${failed > 0 && firstError ? ` (${firstError})` : ''}`,
+        failed > 0 ? 'warning' : 'success'
+      )
+    } finally {
+      setBulkProgress(null)
+    }
+  }
+
+  /**
+   * Executes chunked `.in('id', chunk)` status updates for tables without
+   * per-row RPC side effects, reporting live progress and syncing after.
+   */
+  const runChunkedStatusUpdate = async (options: {
+    title: string
+    table: string
+    column: string
+    ids: string[]
+    skippedCount: number
+    targetStatus: string
+    doneTitle: string
+    itemLabel: string
+    chunkSize?: number
+  }) => {
+    const {
+      title,
+      table,
+      column,
+      ids,
+      skippedCount,
+      targetStatus,
+      doneTitle,
+      itemLabel,
+      chunkSize = 100,
+    } = options
+    const total = ids.length + skippedCount
+    let done = skippedCount
+    let updated = 0
+    let failed = 0
+    let firstError = ''
+
+    const emit = (subtitle?: string, _force = false) => {
+      setBulkProgress({
+        title,
+        subtitle: subtitle || `Applying status "${targetStatus}"...`,
+        done,
+        total,
+        updated,
+        skipped: skippedCount,
+        failed,
+      })
+    }
+
+    emit()
+
+    try {
+      for (let i = 0; i < ids.length; i += chunkSize) {
+        const chunk = ids.slice(i, i + chunkSize)
+        const { error } = await supabase
+          .from(table)
+          .update({ [column]: targetStatus })
+          .in('id', chunk)
+        if (error) {
+          failed += chunk.length
+          if (!firstError) firstError = error.message
+        } else {
+          updated += chunk.length
+        }
+        done += chunk.length
+        emit()
+      }
+
+      emit('Syncing updated records...', true)
+      await refreshData()
+
+      const parts = [`Changed ${updated} ${itemLabel} to ${targetStatus}`]
+      if (skippedCount > 0) parts.push(`${skippedCount} skipped`)
+      if (failed > 0) parts.push(`${failed} failed`)
+      notify(
+        doneTitle,
+        `${parts.join(', ')}.${failed > 0 && firstError ? ` (${firstError})` : ''}`,
+        failed > 0 ? 'warning' : 'success'
+      )
+    } finally {
+      setBulkProgress(null)
+    }
   }
 
   const logAudit = (_module: string, _action: string, _referenceNumber: string, _details: string) => {
@@ -1407,56 +1596,59 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const bulkUpdateOrderStatus: ERPContextValue['bulkUpdateOrderStatus'] = (orderIds, targetStatus) => {
     if (orderIds.length === 0) return
-    runDbTask('Bulk Update Orders', async () => {
-      let updated = 0
-      let skipped = 0
-      const today = toISODate(new Date())
-      for (const id of orderIds) {
-        const ord = state.salesOrders.find((o) => o.id === id)
-        if (!ord || ord.status === targetStatus) {
-          skipped++
-          continue
-        }
+    const eligible: string[] = []
+    let skipped = 0
+    for (const id of orderIds) {
+      const ord = state.salesOrders.find((o) => o.id === id)
+      if (!ord || ord.status === targetStatus) {
+        skipped++
+        continue
+      }
+      if (targetStatus === 'Approved' && ord.status !== 'Draft') {
+        skipped++
+        continue
+      }
+      if (targetStatus === 'Invoiced' && ord.status !== 'Approved') {
+        skipped++
+        continue
+      }
+      if (targetStatus === 'Cancelled' && ord.status === 'Invoiced') {
+        skipped++
+        continue
+      }
+      eligible.push(id)
+    }
+    const today = toISODate(new Date())
+    void runBulkWithProgress({
+      title: `Updating Orders to ${targetStatus}`,
+      subtitle: `Processing ${orderIds.length} selected order(s)...`,
+      items: eligible,
+      skippedCount: skipped,
+      concurrency: targetStatus === 'Invoiced' ? 5 : 16,
+      doneTitle: 'Orders Updated',
+      itemLabel: 'order(s)',
+      targetStatus,
+      worker: async (id) => {
         if (targetStatus === 'Approved') {
-          if (ord.status !== 'Draft') {
-            skipped++
-            continue
-          }
           const { error } = await supabase.rpc('approve_sales_order', { p_order_id: id })
           if (error) throw error
-          updated++
         } else if (targetStatus === 'Invoiced') {
-          if (ord.status !== 'Approved') {
-            skipped++
-            continue
-          }
           const { error } = await supabase.rpc('convert_order_to_invoice', {
             p_order_id: id,
             p_invoice_date: today,
           })
           if (error) throw error
-          updated++
         } else if (targetStatus === 'Cancelled') {
-          if (ord.status === 'Invoiced') {
-            skipped++
-            continue
-          }
           const { error } = await supabase.rpc('cancel_sales_order', {
             p_order_id: id,
             p_reason: 'Bulk cancelled from Orders page',
           })
           if (error) throw error
-          updated++
         } else {
           const { error } = await supabase.from('sales_orders').update({ status: targetStatus }).eq('id', id)
           if (error) throw error
-          updated++
         }
-      }
-      notify(
-        'Orders Updated',
-        `Changed ${updated} order(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
-      )
+      },
     })
   }
 
@@ -1666,48 +1858,52 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const bulkUpdateSurgicalGuideStatus: ERPContextValue['bulkUpdateSurgicalGuideStatus'] = (guideIds, targetStatus) => {
     if (guideIds.length === 0) return
-    runDbTask('Bulk Update Surgical Guides', async () => {
-      let updated = 0
-      let skipped = 0
-      const today = toISODate(new Date())
-      for (const id of guideIds) {
-        const sg = state.surgicalGuides.find((g) => g.id === id)
-        if (!sg || sg.orderStatus === targetStatus) {
-          skipped++
-          continue
-        }
+    const eligible: string[] = []
+    let skipped = 0
+    for (const id of guideIds) {
+      const sg = state.surgicalGuides.find((g) => g.id === id)
+      if (!sg || sg.orderStatus === targetStatus) {
+        skipped++
+        continue
+      }
+      if (targetStatus === 'Approved' && sg.orderStatus !== 'Draft') {
+        skipped++
+        continue
+      }
+      if (targetStatus === 'Invoiced' && sg.orderStatus !== 'Approved') {
+        skipped++
+        continue
+      }
+      eligible.push(id)
+    }
+    const today = toISODate(new Date())
+    void runBulkWithProgress({
+      title: `Updating Surgical Guides to ${targetStatus}`,
+      subtitle: `Processing ${guideIds.length} selected surgical guide(s)...`,
+      items: eligible,
+      skippedCount: skipped,
+      concurrency: targetStatus === 'Invoiced' ? 5 : 16,
+      doneTitle: 'Surgical Guides Updated',
+      itemLabel: 'surgical guide(s)',
+      targetStatus,
+      worker: async (id) => {
         if (targetStatus === 'Approved') {
-          if (sg.orderStatus !== 'Draft') {
-            skipped++
-            continue
-          }
           const { error } = await supabase.rpc('approve_surgical_guide', { p_guide_id: id })
           if (error) throw error
-          updated++
         } else if (targetStatus === 'Invoiced') {
-          if (sg.orderStatus !== 'Approved') {
-            skipped++
-            continue
-          }
           const { error } = await supabase.rpc('convert_surgical_guide_to_invoice', {
             p_guide_id: id,
             p_invoice_date: today,
           })
           if (error) throw error
-          updated++
         } else {
           const { error } = await supabase
             .from('surgical_guide_orders')
             .update({ order_status: targetStatus })
             .eq('id', id)
           if (error) throw error
-          updated++
         }
-      }
-      notify(
-        'Surgical Guides Updated',
-        `Changed ${updated} surgical guide(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
-      )
+      },
     })
   }
 
@@ -1800,42 +1996,43 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const bulkUpdateInvoiceStatus: ERPContextValue['bulkUpdateInvoiceStatus'] = (invoiceIds, targetStatus) => {
     if (invoiceIds.length === 0) return
-    runDbTask('Bulk Update Invoices', async () => {
-      let updated = 0
-      let skipped = 0
-      if (targetStatus === 'Cancelled') {
-        for (const id of invoiceIds) {
-          const inv = state.salesInvoices.find((i) => i.id === id)
-          if (!inv || inv.status === 'Cancelled') {
-            skipped++
-            continue
-          }
+    if (targetStatus === 'Cancelled') {
+      const eligible = invoiceIds.filter((id) => {
+        const inv = state.salesInvoices.find((i) => i.id === id)
+        return inv && inv.status !== 'Cancelled'
+      })
+      void runBulkWithProgress({
+        title: 'Cancelling Selected Invoices',
+        subtitle: `Processing ${invoiceIds.length} selected invoice(s)...`,
+        items: eligible,
+        skippedCount: invoiceIds.length - eligible.length,
+        concurrency: 10,
+        doneTitle: 'Invoices Updated',
+        itemLabel: 'invoice(s)',
+        targetStatus,
+        worker: async (id) => {
           const { error } = await supabase.rpc('cancel_sales_invoice', {
             p_invoice_id: id,
             p_reason: 'Bulk cancelled from Invoices page',
           })
           if (error) throw error
-          updated++
-        }
-      } else {
-        const eligibleIds = invoiceIds.filter((id) => {
-          const inv = state.salesInvoices.find((i) => i.id === id)
-          return inv && inv.status !== 'Cancelled' && inv.status !== targetStatus
-        })
-        skipped = invoiceIds.length - eligibleIds.length
-        if (eligibleIds.length > 0) {
-          const { error } = await supabase
-            .from('sales_invoices')
-            .update({ status: targetStatus })
-            .in('id', eligibleIds)
-          if (error) throw error
-          updated = eligibleIds.length
-        }
-      }
-      notify(
-        'Invoices Updated',
-        `Changed ${updated} invoice(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
-      )
+        },
+      })
+      return
+    }
+    const eligibleIds = invoiceIds.filter((id) => {
+      const inv = state.salesInvoices.find((i) => i.id === id)
+      return inv && inv.status !== 'Cancelled' && inv.status !== targetStatus
+    })
+    void runChunkedStatusUpdate({
+      title: `Updating Invoices to ${targetStatus}`,
+      table: 'sales_invoices',
+      column: 'status',
+      ids: eligibleIds,
+      skippedCount: invoiceIds.length - eligibleIds.length,
+      targetStatus,
+      doneTitle: 'Invoices Updated',
+      itemLabel: 'invoice(s)',
     })
   }
 
@@ -1910,86 +2107,79 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
 
   const bulkUpdatePurchaseStatus: ERPContextValue['bulkUpdatePurchaseStatus'] = (purchaseIds, targetStatus) => {
     if (purchaseIds.length === 0) return
-    runDbTask('Bulk Update Purchases', async () => {
-      let updated = 0
-      let skipped = 0
-      if (targetStatus === 'Reversed') {
-        for (const id of purchaseIds) {
-          const p = state.purchaseInvoices.find((x) => x.id === id)
-          if (!p || p.status === 'Reversed') {
-            skipped++
-            continue
-          }
+    if (targetStatus === 'Reversed') {
+      const eligible = purchaseIds.filter((id) => {
+        const p = state.purchaseInvoices.find((x) => x.id === id)
+        return p && p.status !== 'Reversed'
+      })
+      void runBulkWithProgress({
+        title: 'Reversing Selected Purchases',
+        subtitle: `Processing ${purchaseIds.length} selected purchase(s)...`,
+        items: eligible,
+        skippedCount: purchaseIds.length - eligible.length,
+        concurrency: 10,
+        doneTitle: 'Purchases Updated',
+        itemLabel: 'purchase(s)',
+        targetStatus,
+        worker: async (id) => {
           const { error } = await supabase.rpc('reverse_purchase_invoice', {
             p_purchase_id: id,
             p_reason: 'Bulk reversed from Purchases page',
           })
           if (error) throw error
-          updated++
-        }
-      } else {
-        const eligibleIds = purchaseIds.filter((id) => {
-          const p = state.purchaseInvoices.find((x) => x.id === id)
-          return p && p.status !== 'Reversed' && p.status !== targetStatus
-        })
-        skipped = purchaseIds.length - eligibleIds.length
-        if (eligibleIds.length > 0) {
-          const { error } = await supabase
-            .from('purchase_invoices')
-            .update({ status: targetStatus })
-            .in('id', eligibleIds)
-          if (error) throw error
-          updated = eligibleIds.length
-        }
-      }
-      notify(
-        'Purchases Updated',
-        `Changed ${updated} purchase(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
-      )
+        },
+      })
+      return
+    }
+    const eligibleIds = purchaseIds.filter((id) => {
+      const p = state.purchaseInvoices.find((x) => x.id === id)
+      return p && p.status !== 'Reversed' && p.status !== targetStatus
+    })
+    void runChunkedStatusUpdate({
+      title: `Updating Purchases to ${targetStatus}`,
+      table: 'purchase_invoices',
+      column: 'status',
+      ids: eligibleIds,
+      skippedCount: purchaseIds.length - eligibleIds.length,
+      targetStatus,
+      doneTitle: 'Purchases Updated',
+      itemLabel: 'purchase(s)',
     })
   }
 
   const bulkUpdateCreditNoteStatus: ERPContextValue['bulkUpdateCreditNoteStatus'] = (creditNoteIds, targetStatus) => {
     if (creditNoteIds.length === 0) return
-    runDbTask('Bulk Update Credit Notes', async () => {
-      const eligibleIds = creditNoteIds.filter((id) => {
-        const cn = state.creditNotes.find((x) => x.id === id)
-        return cn && cn.status !== targetStatus
-      })
-      const skipped = creditNoteIds.length - eligibleIds.length
-      if (eligibleIds.length > 0) {
-        const { error } = await supabase
-          .from('credit_notes')
-          .update({ status: targetStatus })
-          .in('id', eligibleIds)
-        if (error) throw error
-      }
-      notify(
-        'Credit Notes Updated',
-        `Changed ${eligibleIds.length} credit note(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
-      )
+    const eligibleIds = creditNoteIds.filter((id) => {
+      const cn = state.creditNotes.find((x) => x.id === id)
+      return cn && cn.status !== targetStatus
+    })
+    void runChunkedStatusUpdate({
+      title: `Updating Credit Notes to ${targetStatus}`,
+      table: 'credit_notes',
+      column: 'status',
+      ids: eligibleIds,
+      skippedCount: creditNoteIds.length - eligibleIds.length,
+      targetStatus,
+      doneTitle: 'Credit Notes Updated',
+      itemLabel: 'credit note(s)',
     })
   }
 
   const bulkUpdateDebitNoteStatus: ERPContextValue['bulkUpdateDebitNoteStatus'] = (debitNoteIds, targetStatus) => {
     if (debitNoteIds.length === 0) return
-    runDbTask('Bulk Update Debit Notes', async () => {
-      const eligibleIds = debitNoteIds.filter((id) => {
-        const dn = state.debitNotes.find((x) => x.id === id)
-        return dn && dn.status !== targetStatus
-      })
-      const skipped = debitNoteIds.length - eligibleIds.length
-      if (eligibleIds.length > 0) {
-        const { error } = await supabase
-          .from('debit_notes')
-          .update({ status: targetStatus })
-          .in('id', eligibleIds)
-        if (error) throw error
-      }
-      notify(
-        'Debit Notes Updated',
-        `Changed ${eligibleIds.length} debit note(s) to ${targetStatus}${skipped > 0 ? ` (${skipped} skipped)` : ''}.`
-      )
+    const eligibleIds = debitNoteIds.filter((id) => {
+      const dn = state.debitNotes.find((x) => x.id === id)
+      return dn && dn.status !== targetStatus
+    })
+    void runChunkedStatusUpdate({
+      title: `Updating Debit Notes to ${targetStatus}`,
+      table: 'debit_notes',
+      column: 'status',
+      ids: eligibleIds,
+      skippedCount: debitNoteIds.length - eligibleIds.length,
+      targetStatus,
+      doneTitle: 'Debit Notes Updated',
+      itemLabel: 'debit note(s)',
     })
   }
 
@@ -2719,6 +2909,8 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         recordDownload,
         notify,
         dismissToast,
+        bulkProgress,
+        setBulkProgress,
         addProduct,
         updateProduct,
         importProducts,

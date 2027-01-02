@@ -35,6 +35,7 @@ import { formatINR } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { BrandLogo } from '@/components/shared/BrandLogo'
+import { BulkProgressOverlay } from '@/components/shared/BulkProgressOverlay'
 
 interface NavItem {
   label: string
@@ -112,6 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     logout,
     markNotificationRead,
     markAllNotificationsRead,
+    bulkProgress,
   } = useERP()
   const location = useLocation()
   const navigate = useNavigate()
@@ -560,6 +562,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main className="flex-1 p-4 sm:p-6 print:p-0">{children}</main>
       </div>
+      <BulkProgressOverlay progress={bulkProgress} />
     </div>
   )
 }

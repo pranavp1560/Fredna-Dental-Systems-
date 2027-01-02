@@ -222,12 +222,14 @@ export function DebitNotesPage() {
           bulkBar={
             <BulkStatusBar
               selectedCount={selectedKeys.size}
+              totalCount={filtered.length}
               itemLabel="debit note(s)"
               statusOptions={bulkDebitNoteStatusOptions}
               onApplyStatus={(status) => {
                 bulkUpdateDebitNoteStatus(Array.from(selectedKeys), status as DebitNote['status'])
                 setSelectedKeys(new Set())
               }}
+              onSelectAllFiltered={() => setSelectedKeys(new Set(filtered.map((d) => d.id)))}
               onClearSelection={() => setSelectedKeys(new Set())}
             />
           }

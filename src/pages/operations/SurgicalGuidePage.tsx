@@ -29,6 +29,7 @@ export function SurgicalGuidePage() {
     approveSurgicalGuide,
     convertSurgicalGuideToInvoice,
     bulkUpdateSurgicalGuideStatus,
+    setBulkProgress,
     recordDownload,
     notify,
   } = useERP()
@@ -93,34 +94,61 @@ export function SurgicalGuidePage() {
       notify('Select Invoiced Guides', 'Select one or more Invoiced surgical guides to bulk print.', 'warning')
       return
     }
+    setBulkProgress({
+      title: 'Preparing Print View',
+      subtitle: `Rendering ${selectedInvoiced.length} surgical guide invoice(s)...`,
+      done: 0,
+      total: selectedInvoiced.length,
+    })
     setBulkPrintList(selectedInvoiced)
     setSinglePrintInv(null)
-    setTimeout(() => window.print(), 150)
+    setTimeout(() => {
+      setBulkProgress(null)
+      window.print()
+    }, 350)
   }
 
-  const handleBulkDownloadPDF = () => {
+  const handleBulkDownloadPDF = async () => {
     if (selectedInvoiced.length === 0) {
       notify('Select Invoiced Guides', 'Select Invoiced surgical guides to download bulk PDF.', 'warning')
       return
     }
     const fname = `fds-surgical-guide-invoices-${toISODate()}.pdf`
-    downloadBulkInvoicesPDF(
-      selectedInvoiced,
-      customerMap,
-      state.companySettings,
-      fname,
-      bankAccountMap,
-      defaultBank
-    )
-    recordDownload({
-      fileName: fname,
-      fileType: 'Bulk Invoice PDF',
-      module: 'Surgical Guide',
-      recordCount: selectedInvoiced.length,
-      downloadKind: 'bulk-invoice-pdf',
-      payload: JSON.stringify(selectedInvoiced.map((i) => i.id)),
-    })
-    notify('Bulk PDF Downloaded', `${selectedInvoiced.length} surgical guide invoices saved.`)
+    try {
+      setBulkProgress({
+        title: 'Generating Bulk PDF',
+        subtitle: `Building ${selectedInvoiced.length} surgical guide invoice page(s)...`,
+        done: 0,
+        total: selectedInvoiced.length,
+      })
+      await downloadBulkInvoicesPDF(
+        selectedInvoiced,
+        customerMap,
+        state.companySettings,
+        fname,
+        bankAccountMap,
+        defaultBank,
+        (done, total) => {
+          setBulkProgress({
+            title: 'Generating Bulk PDF',
+            subtitle: `Building ${total} surgical guide invoice page(s)...`,
+            done,
+            total,
+          })
+        }
+      )
+      recordDownload({
+        fileName: fname,
+        fileType: 'Bulk Invoice PDF',
+        module: 'Surgical Guide',
+        recordCount: selectedInvoiced.length,
+        downloadKind: 'bulk-invoice-pdf',
+        payload: JSON.stringify(selectedInvoiced.map((i) => i.id)),
+      })
+      notify('Bulk PDF Downloaded', `${selectedInvoiced.length} surgical guide invoices saved.`)
+    } finally {
+      setBulkProgress(null)
+    }
   }
 
   const handlePrintIndividual = (g: SurgicalGuideOrder) => {
@@ -328,7 +356,7 @@ export function SurgicalGuidePage() {
                   onClick={handleBulkDownloadPDF}
                   disabled={selectedInvoiced.length === 0}
                 >
-                  <FileDown className="h-3.5 w-3.5" /> Bulk PDF
+                  <FileDown className="h-3.5 w-3.5" /> Bulk PDF ({selectedInvoiced.length})
                 </Button>
               )}
               {can('surgicalGuides', 'add') && (
@@ -398,6 +426,7 @@ export function SurgicalGuidePage() {
           bulkBar={
             <BulkStatusBar
               selectedCount={selectedKeys.size}
+              totalCount={filtered.length}
               itemLabel="surgical guide(s)"
               statusOptions={bulkGuideStatusOptions}
               onApplyStatus={(status) => {
@@ -407,6 +436,7 @@ export function SurgicalGuidePage() {
                 )
                 setSelectedKeys(new Set())
               }}
+              onSelectAllFiltered={() => setSelectedKeys(new Set(filtered.map((g) => g.id)))}
               onClearSelection={() => setSelectedKeys(new Set())}
             />
           }

@@ -11,20 +11,24 @@ export interface BulkStatusOption {
 
 interface BulkStatusBarProps {
   selectedCount: number
+  totalCount?: number
   itemLabel: string
   statusOptions: BulkStatusOption[]
   onApplyStatus: (status: string) => void | Promise<void>
   onClearSelection: () => void
+  onSelectAllFiltered?: () => void
   busy?: boolean
   extraActions?: React.ReactNode
 }
 
 export function BulkStatusBar({
   selectedCount,
+  totalCount,
   itemLabel,
   statusOptions,
   onApplyStatus,
   onClearSelection,
+  onSelectAllFiltered,
   busy = false,
   extraActions,
 }: BulkStatusBarProps) {
@@ -47,6 +51,15 @@ export function BulkStatusBar({
             {selectedCount} {itemLabel} selected
           </span>
         </span>
+        {onSelectAllFiltered && typeof totalCount === 'number' && totalCount > selectedCount && (
+          <button
+            type="button"
+            onClick={onSelectAllFiltered}
+            className="rounded-md border border-brand-blue/30 bg-white px-2 py-0.5 text-[11px] font-semibold text-brand-blue transition-colors hover:bg-brand-blue hover:text-white"
+          >
+            Select all {totalCount} {itemLabel}
+          </button>
+        )}
         <button
           type="button"
           onClick={onClearSelection}

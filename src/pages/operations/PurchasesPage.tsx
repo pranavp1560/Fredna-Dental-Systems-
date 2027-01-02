@@ -232,12 +232,14 @@ export function PurchasesPage() {
         bulkBar={
           <BulkStatusBar
             selectedCount={selectedKeys.size}
+            totalCount={filtered.length}
             itemLabel="purchase(s)"
             statusOptions={bulkPurchaseStatusOptions}
             onApplyStatus={(status) => {
               bulkUpdatePurchaseStatus(Array.from(selectedKeys), status as PurchaseInvoice['status'])
               setSelectedKeys(new Set())
             }}
+            onSelectAllFiltered={() => setSelectedKeys(new Set(filtered.map((p) => p.id)))}
             onClearSelection={() => setSelectedKeys(new Set())}
           />
         }
