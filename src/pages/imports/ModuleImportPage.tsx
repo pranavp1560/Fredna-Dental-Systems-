@@ -114,6 +114,13 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
         ]}
         validateRows={(rows) => {
           const seen = new Set<string>()
+          const existingOrderLines = new Set<string>()
+          for (const ord of state.salesOrders) {
+            if (ord.status === 'Cancelled') continue
+            for (const it of ord.items) {
+              existingOrderLines.add(`${ord.customerId}|${it.productId}|${ord.orderDate}`)
+            }
+          }
           return rows.map((raw, idx): ValidatedImportRow<{
             customerId: string
             orderDate: string
@@ -143,6 +150,9 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
               return { rowNumber, raw, status: 'invalid', reason: `Invalid date "${orderDate}" (expected YYYY-MM-DD)`, summaryLabel: `${custCode} • ${sku}` }
             }
             const dupKey = `${cust.id}|${prod.id}|${orderDate}`
+            if (existingOrderLines.has(dupKey)) {
+              return { rowNumber, raw, status: 'duplicate', reason: `Duplicate order already exists (${custCode} / ${sku} / ${orderDate})`, summaryLabel: `${custCode} • ${sku}` }
+            }
             if (seen.has(dupKey)) {
               return { rowNumber, raw, status: 'duplicate', reason: `Duplicate order line (${custCode} / ${sku} / ${orderDate})`, summaryLabel: `${custCode} • ${sku}` }
             }
@@ -165,7 +175,7 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
             }
           })
         }}
-        onConfirmImport={(items) => importSalesOrders(items)}
+        onConfirmImport={(items, onFailed) => importSalesOrders(items, onFailed)}
       />
     )
   }
@@ -246,7 +256,7 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
             }
           })
         }}
-        onConfirmImport={(items) => importPurchases(items)}
+        onConfirmImport={(items, onFailed) => importPurchases(items, onFailed)}
       />
     )
   }
@@ -360,7 +370,7 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
             }
           })
         }
-        onConfirmImport={(items) => importCreditNotes(items)}
+        onConfirmImport={(items, onFailed) => importCreditNotes(items, onFailed)}
       />
     )
   }
@@ -471,7 +481,7 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
             }
           })
         }
-        onConfirmImport={(items) => importDebitNotes(items)}
+        onConfirmImport={(items, onFailed) => importDebitNotes(items, onFailed)}
       />
     )
   }
@@ -1243,26 +1253,158 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
         'Customer Code must match an active record in Customers master.',
         'Product Code must match a record in Surgical Guide Products master.',
         'Date must follow YYYY-MM-DD format.',
-        'Amount must be greater than 0 and Courier Charges cannot be negative.',
-        'Each imported Surgical Guide receives an independent SG-0001 series number in Draft status.',
+        'Amount must be a valid number greater than 0 and Courier Charges must be >= 0.',
+        'Duplicate Scan Ref values (already in database or repeated in the uploaded sheet) are flagged as DUPLICATE and blocked from import.',
+        'Duplicate entries with identical Date + Customer + Product + Patient Name + Amount are flagged as DUPLICATE and blocked from import.',
+        'Each valid imported Surgical Guide receives a unique SG-xxxx number in Draft status.',
       ]}
       validateRows={(rows) => {
         const sgpByCode = new Map(state.surgicalGuideProducts.map((p) => [p.code.toLowerCase(), p]))
+        const existingScanRefs = new Set(
+          state.surgicalGuides
+            .map((g) => (g.scanReference || '').trim().toLowerCase())
+            .filter(Boolean)
+        )
+        const existingCompositeKeys = new Set(
+          state.surgicalGuides.map((g) =>
+            [
+              g.orderDate,
+              g.customerId,
+              g.surgicalGuideProductId || '',
+              (g.patientName || '').trim().toLowerCase(),
+              Number(g.amount || 0).toFixed(2),
+            ].join('|')
+          )
+        )
+        const seenScanRefs = new Set<string>()
+        const seenCompositeKeys = new Set<string>()
+
         return rows.map((raw, idx) => {
           const rowNumber = idx + 2
-          const date = String(raw['Date'] || today).trim() || today
+          const date = String(raw['Date'] || '').trim()
           const custCode = String(raw['Customer Code'] || '').trim()
           const sgpCode = String(raw['Product Code'] || '').trim()
           const cust = customerByCode.get(custCode.toLowerCase())
           const sgp = sgpByCode.get(sgpCode.toLowerCase())
-          const amount = Number(raw['Amount'] || sgp?.defaultAmount || 0)
-          const courierCharges = Number(raw['Courier Charges'] || 0)
+          const rawAmt = raw['Amount']
+          const rawCourier = raw['Courier Charges']
+          const amount =
+            rawAmt === '' || rawAmt === undefined || rawAmt === null
+              ? Number(sgp?.defaultAmount ?? 0)
+              : Number(rawAmt)
+          const courierCharges =
+            rawCourier === '' || rawCourier === undefined || rawCourier === null
+              ? 0
+              : Number(rawCourier)
+          const patientName = String(raw['Patient Name'] || '').trim()
+          const doctorName = String(raw['Doctor Name'] || '').trim()
+          const scanRef = String(raw['Scan Ref'] || '').trim()
+          const scanKey = scanRef.toLowerCase()
 
-          if (!cust) return { rowNumber, raw, status: 'invalid', reason: `Customer "${custCode}" not found`, summaryLabel: custCode }
-          if (!sgp) return { rowNumber, raw, status: 'invalid', reason: `Surgical Guide Product "${sgpCode}" not found`, summaryLabel: `${custCode} • ${sgpCode}` }
-          if (!IS_ISO_DATE.test(date) || !(amount > 0) || courierCharges < 0) {
-            return { rowNumber, raw, status: 'invalid', reason: 'Invalid date, Amount (must be > 0), or Courier Charges (< 0)', summaryLabel: `${custCode} • ${sgpCode}` }
+          if (!cust) {
+            return {
+              rowNumber,
+              raw,
+              status: 'invalid',
+              reason: `Customer Code "${custCode || '(blank)'}" not found in Customers master`,
+              summaryLabel: custCode || `Row ${rowNumber}`,
+            }
           }
+          if (cust.status !== 'Active') {
+            return {
+              rowNumber,
+              raw,
+              status: 'invalid',
+              reason: `Customer "${custCode}" is ${cust.status} (must be Active)`,
+              summaryLabel: `${custCode} • ${cust.name}`,
+            }
+          }
+          if (!sgp) {
+            return {
+              rowNumber,
+              raw,
+              status: 'invalid',
+              reason: `Product Code "${sgpCode || '(blank)'}" not found in Surgical Guide Products master`,
+              summaryLabel: `${custCode} • ${sgpCode || '(blank)'}`,
+            }
+          }
+          if (!IS_ISO_DATE.test(date)) {
+            return {
+              rowNumber,
+              raw,
+              status: 'invalid',
+              reason: `Invalid Date "${date || '(blank)'}" (expected YYYY-MM-DD)`,
+              summaryLabel: `${custCode} • ${sgpCode}`,
+            }
+          }
+          if (!Number.isFinite(amount) || !(amount > 0)) {
+            return {
+              rowNumber,
+              raw,
+              status: 'invalid',
+              reason: `Invalid Amount "${rawAmt ?? ''}" (must be a number > 0)`,
+              summaryLabel: `${custCode} • ${sgpCode}`,
+            }
+          }
+          if (!Number.isFinite(courierCharges) || courierCharges < 0) {
+            return {
+              rowNumber,
+              raw,
+              status: 'invalid',
+              reason: `Invalid Courier Charges "${rawCourier ?? ''}" (must be a number >= 0)`,
+              summaryLabel: `${custCode} • ${sgpCode}`,
+            }
+          }
+
+          if (scanKey) {
+            if (existingScanRefs.has(scanKey)) {
+              return {
+                rowNumber,
+                raw,
+                status: 'duplicate',
+                reason: `Duplicate Scan Ref "${scanRef}" already exists in Surgical Guides`,
+                summaryLabel: `${custCode} • ${scanRef}`,
+              }
+            }
+            if (seenScanRefs.has(scanKey)) {
+              return {
+                rowNumber,
+                raw,
+                status: 'duplicate',
+                reason: `Duplicate Scan Ref "${scanRef}" repeated in uploaded sheet`,
+                summaryLabel: `${custCode} • ${scanRef}`,
+              }
+            }
+            seenScanRefs.add(scanKey)
+          }
+
+          const compositeKey = [
+            date,
+            cust.id,
+            sgp.id,
+            (patientName || 'Clinical Case').toLowerCase(),
+            amount.toFixed(2),
+          ].join('|')
+          if (existingCompositeKeys.has(compositeKey)) {
+            return {
+              rowNumber,
+              raw,
+              status: 'duplicate',
+              reason: `Duplicate entry already exists (${date} / ${custCode} / ${sgp.code} / ${patientName || 'Clinical Case'} / ₹${amount})`,
+              summaryLabel: `${custCode} • ${sgp.code}`,
+            }
+          }
+          if (seenCompositeKeys.has(compositeKey)) {
+            return {
+              rowNumber,
+              raw,
+              status: 'duplicate',
+              reason: `Duplicate entry repeated in uploaded sheet (${date} / ${custCode} / ${sgp.code} / ${patientName || 'Clinical Case'} / ₹${amount})`,
+              summaryLabel: `${custCode} • ${sgp.code}`,
+            }
+          }
+          seenCompositeKeys.add(compositeKey)
+
           return {
             rowNumber,
             raw,
@@ -1275,13 +1417,13 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
               surgicalGuideProductId: sgp.id,
               productDescription: sgp.name,
               hsnCode: String(raw['HSN Code'] || sgp.hsnCode),
-              patientName: String(raw['Patient Name'] || 'Clinical Case'),
-              doctorName: String(raw['Doctor Name'] || cust.contactPerson || 'Doctor'),
+              patientName: patientName || 'Clinical Case',
+              doctorName: doctorName || cust.contactPerson || 'Doctor',
               caseType: 'Single Implant Guide',
               archType: 'Maxilla (Upper)',
               implantSystem: 'FDS Tapered Hex',
               teethCount: 1,
-              scanReference: String(raw['Scan Ref'] || `CBCT-IMP-${rowNumber}`),
+              scanReference: scanRef || `CBCT-IMP-${date}-${rowNumber}`,
               amount,
               courierCharges,
               gstRate: sgp.gstRate,
@@ -1289,7 +1431,7 @@ export function ModuleImportPage({ moduleSlug }: { moduleSlug: ImportModuleSlug 
           }
         })
       }}
-      onConfirmImport={(items) => importSurgicalGuides(items)}
+      onConfirmImport={(items, onFailed) => importSurgicalGuides(items, onFailed)}
     />
   )
 }

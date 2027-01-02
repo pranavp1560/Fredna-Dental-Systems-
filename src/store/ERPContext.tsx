@@ -191,8 +191,9 @@ interface ERPContextValue {
       salesperson: string
       items: LineItemBase[]
       notes?: string
-    }>
-  ) => number
+    }>,
+    onFailedItems?: (failed: Array<any>) => void
+  ) => Promise<number>
   reserveOrderStock: (orderId: string) => void
   dispatchSalesOrder: (
     orderId: string,
@@ -222,8 +223,9 @@ interface ERPContextValue {
         SurgicalGuideOrder,
         'id' | 'guideNumber' | 'taxableAmount' | 'cgstTotal' | 'sgstTotal' | 'igstTotal' | 'roundOff' | 'grandTotal' | 'orderStatus'
       >
-    >
-  ) => number
+    >,
+    onFailedItems?: (failed: Array<any>) => void
+  ) => Promise<number>
 
   // Sales Invoices
   createSalesInvoice: (payload: {
@@ -313,8 +315,9 @@ interface ERPContextValue {
       igstTotal: number
       totalAmount: number
       reason: string
-    }>
-  ) => number
+    }>,
+    onFailedItems?: (failed: Array<any>) => void
+  ) => Promise<number>
   createDebitNote: (payload: {
     date: string
     vendorId: string
@@ -345,8 +348,9 @@ interface ERPContextValue {
       igstTotal: number
       totalAmount: number
       reason: string
-    }>
-  ) => number
+    }>,
+    onFailedItems?: (failed: Array<any>) => void
+  ) => Promise<number>
 
   recordSalesReturn: (payload: {
     originalInvoiceId: string
@@ -407,8 +411,9 @@ interface ERPContextValue {
       dueDate: string
       items: LineItemBase[]
       notes?: string
-    }>
-  ) => number
+    }>,
+    onFailedItems?: (failed: Array<any>) => void
+  ) => Promise<number>
   recordPurchaseReturn: (payload: {
     purchaseInvoiceId: string
     date: string
@@ -474,6 +479,17 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<ERPState>(createEmptyERPState)
   const [toasts, setToasts] = useState<ToastMessage[]>([])
   const [bulkProgress, setBulkProgress] = useState<BulkProgressState | null>(null)
+
+  // Warn before accidental reload/close while a bulk operation or import is in flight
+  useEffect(() => {
+    if (!bulkProgress) return
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [bulkProgress])
   const [authUser, setAuthUser] = useState<AppUser | null>(null)
   const [authRole, setAuthRole] = useState<RoleDefinition | null>(null)
   const [authSession, setAuthSession] = useState<AuthSession>({
@@ -652,7 +668,8 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     doneTitle: string
     itemLabel: string
     targetStatus: string
-  }) => {
+    verb?: string
+  }): Promise<{ updated: number; skipped: number; failed: number; failedItems: T[] }> => {
     const {
       title,
       subtitle,
@@ -664,12 +681,14 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
       doneTitle,
       itemLabel,
       targetStatus,
+      verb = 'Changed',
     } = options
     const total = items.length + skippedCount
     let done = skippedCount
     let updated = 0
     let failed = 0
     let firstError = ''
+    const failedItems: T[] = []
 
     let lastEmit = 0
     const emit = (extraSubtitle?: string, force = false) => {
@@ -707,6 +726,7 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
                 attempt++
                 if (attempt > maxRetries) {
                   failed++
+                  failedItems.push(item)
                   if (!firstError) {
                     firstError =
                       err instanceof Error
@@ -729,7 +749,11 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
       emit('Syncing updated records...', true)
       await refreshData()
 
-      const parts = [`Changed ${updated} ${itemLabel} to ${targetStatus}`]
+      const parts = [
+        verb === 'Imported'
+          ? `Imported ${updated} of ${total} ${itemLabel}`
+          : `${verb} ${updated} ${itemLabel} to ${targetStatus}`,
+      ]
       if (skippedCount > 0) parts.push(`${skippedCount} skipped`)
       if (failed > 0) parts.push(`${failed} failed`)
       notify(
@@ -737,6 +761,7 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
         `${parts.join(', ')}.${failed > 0 && firstError ? ` (${firstError})` : ''}`,
         failed > 0 ? 'warning' : 'success'
       )
+      return { updated, skipped: skippedCount, failed, failedItems }
     } finally {
       setBulkProgress(null)
     }
@@ -1691,10 +1716,19 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     return temp
   }
 
-  const importSalesOrders: ERPContextValue['importSalesOrders'] = (rows) => {
-    runDbTask('Import Orders', async () => {
-      let ok = 0
-      for (const r of rows) {
+  const importSalesOrders: ERPContextValue['importSalesOrders'] = async (rows, onFailedItems) => {
+    if (rows.length === 0) return 0
+    const res = await runBulkWithProgress({
+      title: 'Importing Sales Orders',
+      subtitle: `Saving ${rows.length} order(s) to database...`,
+      items: rows,
+      concurrency: 5,
+      maxRetries: 3,
+      doneTitle: 'Orders Imported',
+      itemLabel: 'order(s)',
+      targetStatus: 'Draft',
+      verb: 'Imported',
+      worker: async (r) => {
         const { error } = await supabase.rpc('save_sales_order', {
           p_order_id: null,
           p_customer_id: r.customerId,
@@ -1704,11 +1738,11 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
           p_notes: r.notes || null,
           p_adjustment_reason: null,
         })
-        if (!error) ok++
-      }
-      notify('Orders Imported', `${ok} of ${rows.length} order(s) saved.`)
+        if (error) throw error
+      },
     })
-    return rows.length
+    onFailedItems?.(res.failedItems)
+    return res.updated
   }
 
   // ---------------------------------------------------------------------------
@@ -1946,16 +1980,27 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     return temp
   }
 
-  const importSurgicalGuides: ERPContextValue['importSurgicalGuides'] = (rows) => {
-    runDbTask('Import Surgical Guides', async () => {
-      let ok = 0
-      for (const payload of rows) {
+  const importSurgicalGuides: ERPContextValue['importSurgicalGuides'] = async (rows, onFailedItems) => {
+    if (rows.length === 0) return 0
+    const res = await runBulkWithProgress({
+      title: 'Importing Surgical Guides',
+      subtitle: `Saving ${rows.length} surgical guide(s) to database...`,
+      items: rows,
+      concurrency: 5,
+      maxRetries: 3,
+      doneTitle: 'Surgical Guides Imported',
+      itemLabel: 'surgical guide(s)',
+      targetStatus: 'Draft',
+      verb: 'Imported',
+      worker: async (payload) => {
         const { error } = await supabase.rpc('save_surgical_guide', {
           p_payload: {
             order_date: payload.orderDate,
             expected_date: payload.expectedDate || null,
             customer_id: payload.customerId,
-            surgical_guide_product_id: isValidUuid(payload.surgicalGuideProductId) ? payload.surgicalGuideProductId : null,
+            surgical_guide_product_id: isValidUuid(payload.surgicalGuideProductId)
+              ? payload.surgicalGuideProductId
+              : null,
             product_description: payload.productDescription || '',
             hsn_code: payload.hsnCode || '',
             patient_name: payload.patientName || '',
@@ -1973,11 +2018,11 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
           },
           p_adjustment_reason: null,
         })
-        if (!error) ok++
-      }
-      notify('Surgical Guides Imported', `${ok} of ${rows.length} record(s) saved.`)
+        if (error) throw error
+      },
     })
-    return rows.length
+    onFailedItems?.(res.failedItems)
+    return res.updated
   }
 
   // ---------------------------------------------------------------------------
@@ -2183,10 +2228,19 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     })
   }
 
-  const importPurchases: ERPContextValue['importPurchases'] = (rows) => {
-    runDbTask('Import Purchases', async () => {
-      let ok = 0
-      for (const r of rows) {
+  const importPurchases: ERPContextValue['importPurchases'] = async (rows, onFailedItems) => {
+    if (rows.length === 0) return 0
+    const res = await runBulkWithProgress({
+      title: 'Importing Purchases',
+      subtitle: `Saving ${rows.length} purchase(s) to database...`,
+      items: rows,
+      concurrency: 5,
+      maxRetries: 3,
+      doneTitle: 'Purchases Imported',
+      itemLabel: 'purchase(s)',
+      targetStatus: 'Saved',
+      verb: 'Imported',
+      worker: async (r) => {
         const { error } = await supabase.rpc('save_purchase_invoice', {
           p_purchase_id: null,
           p_supplier_id: r.supplierId,
@@ -2197,11 +2251,11 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
           p_notes: r.notes || null,
           p_skip_stock_update: false,
         })
-        if (!error) ok++
-      }
-      notify('Purchases Imported', `${ok} of ${rows.length} purchase(s) saved.`)
+        if (error) throw error
+      },
     })
-    return rows.length
+    onFailedItems?.(res.failedItems)
+    return res.updated
   }
 
   // ---------------------------------------------------------------------------
@@ -2251,13 +2305,26 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     return temp
   }
 
-  const importCreditNotes: ERPContextValue['importCreditNotes'] = (rows) => {
-    runDbTask('Import Credit Notes', async () => {
-      let ok = 0
-      for (const payload of rows) {
+  const importCreditNotes: ERPContextValue['importCreditNotes'] = async (rows, onFailedItems) => {
+    if (rows.length === 0) return 0
+    const res = await runBulkWithProgress({
+      title: 'Importing Credit Notes',
+      subtitle: `Saving ${rows.length} credit note(s) to database...`,
+      items: rows,
+      concurrency: 5,
+      maxRetries: 3,
+      doneTitle: 'Credit Notes Imported',
+      itemLabel: 'credit note(s)',
+      targetStatus: 'Saved',
+      verb: 'Imported',
+      worker: async (payload) => {
         const finGstRate =
           payload.taxableAmount > 0
-            ? Math.round(((payload.cgstTotal + payload.sgstTotal + payload.igstTotal) / payload.taxableAmount) * 100)
+            ? Math.round(
+                ((payload.cgstTotal + payload.sgstTotal + payload.igstTotal) /
+                  payload.taxableAmount) *
+                  100
+              )
             : 0
         const { error } = await supabase.rpc('create_credit_note', {
           p_payload: {
@@ -2272,11 +2339,11 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
             items: payload.items ? serializeItemsForRpc(payload.items) : [],
           },
         })
-        if (!error) ok++
-      }
-      notify('Credit Notes Imported', `${ok} of ${rows.length} note(s) saved.`)
+        if (error) throw error
+      },
     })
-    return rows.length
+    onFailedItems?.(res.failedItems)
+    return res.updated
   }
 
   const createDebitNote: ERPContextValue['createDebitNote'] = (payload) => {
@@ -2322,19 +2389,34 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
     return temp
   }
 
-  const importDebitNotes: ERPContextValue['importDebitNotes'] = (rows) => {
-    runDbTask('Import Debit Notes', async () => {
-      let ok = 0
-      for (const payload of rows) {
+  const importDebitNotes: ERPContextValue['importDebitNotes'] = async (rows, onFailedItems) => {
+    if (rows.length === 0) return 0
+    const res = await runBulkWithProgress({
+      title: 'Importing Debit Notes',
+      subtitle: `Saving ${rows.length} debit note(s) to database...`,
+      items: rows,
+      concurrency: 5,
+      maxRetries: 3,
+      doneTitle: 'Debit Notes Imported',
+      itemLabel: 'debit note(s)',
+      targetStatus: 'Saved',
+      verb: 'Imported',
+      worker: async (payload) => {
         const finGstRate =
           payload.taxableAmount > 0
-            ? Math.round(((payload.cgstTotal + payload.sgstTotal + payload.igstTotal) / payload.taxableAmount) * 100)
+            ? Math.round(
+                ((payload.cgstTotal + payload.sgstTotal + payload.igstTotal) /
+                  payload.taxableAmount) *
+                  100
+              )
             : 0
         const { error } = await supabase.rpc('create_debit_note', {
           p_payload: {
             note_date: payload.date,
             vendor_id: payload.vendorId,
-            purchase_invoice_id: isValidUuid(payload.purchaseInvoiceId) ? payload.purchaseInvoiceId : null,
+            purchase_invoice_id: isValidUuid(payload.purchaseInvoiceId)
+              ? payload.purchaseInvoiceId
+              : null,
             note_kind: payload.noteKind,
             affects_inventory: payload.affectsInventory,
             reason: payload.reason,
@@ -2343,11 +2425,11 @@ export function ERPProvider({ children }: { children: React.ReactNode }) {
             items: payload.items ? serializeItemsForRpc(payload.items) : [],
           },
         })
-        if (!error) ok++
-      }
-      notify('Debit Notes Imported', `${ok} of ${rows.length} note(s) saved.`)
+        if (error) throw error
+      },
     })
-    return rows.length
+    onFailedItems?.(res.failedItems)
+    return res.updated
   }
 
   // ---------------------------------------------------------------------------

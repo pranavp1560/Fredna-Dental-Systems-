@@ -52,7 +52,7 @@ interface ThreeStepImportPageProps<T> {
   validationRules: string[]
   validateRows: (rows: Record<string, unknown>[]) => ValidatedImportRow<T>[]
   renderValidationSummary?: (rows: ValidatedImportRow<T>[]) => React.ReactNode
-  onConfirmImport: (validItems: T[]) => number | Promise<number>
+  onConfirmImport: (validItems: T[], onFailedItems?: (failed: T[]) => void) => number | Promise<number>
 }
 
 export function ThreeStepImportPage<T>({
@@ -88,6 +88,7 @@ export function ThreeStepImportPage<T>({
   const [bgProgress, setBgProgress] = useState<number>(0)
   const [bgStatus, setBgStatus] = useState<'idle' | 'Pending' | 'Processing' | 'Completed' | 'Completed with Errors' | 'Failed'>('idle')
   const [lastFeedId, setLastFeedId] = useState('')
+  const [retryItems, setRetryItems] = useState<T[]>([])
 
   const handleDownloadTemplate = () => {
     downloadMultiSheetExcelTemplate(templateSampleRows, instructionRows, templateFilename, 'Template')
@@ -210,70 +211,68 @@ export function ThreeStepImportPage<T>({
     })
 
     setLastFeedId(feed.id)
-    setBgStatus('Pending')
-    setBgProgress(15)
-    notify('Import Queued', `${feed.id} queued for background processing (${step3ValidRows.length} valid rows).`, 'info')
+    setBgStatus('Processing')
+    setBgProgress(10)
+    updateImportFeedStatus(feed.id, { status: 'Processing' })
+    notify('Import Started', `${feed.id}: Importing ${step3ValidRows.length} valid rows...`, 'info')
 
-    setTimeout(() => {
-      setBgStatus('Processing')
-      updateImportFeedStatus(feed.id, { status: 'Processing' })
-      setBgProgress(55)
-    }, 350)
-
-    setTimeout(() => {
-      setBgProgress(85)
-    }, 750)
-
-    setTimeout(() => {
-      void (async () => {
-        try {
-          const importedCount = await onConfirmImport(step3ValidRows.map((r) => r.parsed as T))
-          const finalStatus = step3FailedRows.length > 0 ? 'Completed with Errors' : 'Completed'
-          setBgProgress(100)
-          setBgStatus(finalStatus)
-          updateImportFeedStatus(feed.id, {
-            status: finalStatus,
-            successfulRecords: importedCount,
-            failedRecords: step3FailedRows.length,
-          })
-
-          if (step3FailedRows.length > 0) {
-            recordDownload({
-              fileName: `${templateFilename}-import-errors-${feed.id}.xlsx`,
-              fileType: 'Import Error Report',
-              module: importType,
-              recordCount: step3FailedRows.length,
-              downloadKind: 'excel-json',
-              payload: JSON.stringify({
-                rows: step3FailedRows.map((r) => ({
-                  Row: r.rowNumber,
-                  Status: r.status.toUpperCase(),
-                  Reason: r.reason || 'Validation failed',
-                  ...r.raw,
-                })),
-                sheetName: 'ImportErrors',
-              }),
-            })
+    void (async () => {
+      try {
+        let failedBatch: T[] = []
+        const importedCount = await onConfirmImport(
+          step3ValidRows.map((r) => r.parsed as T),
+          (failed) => {
+            failedBatch = failed
           }
+        )
+        setRetryItems(failedBatch)
+        const saveFailedCount = Math.max(0, step3ValidRows.length - importedCount)
+        const totalFailed = step3FailedRows.length + saveFailedCount
+        const finalStatus = totalFailed > 0 ? 'Completed with Errors' : 'Completed'
+        setBgProgress(100)
+        setBgStatus(finalStatus)
+        updateImportFeedStatus(feed.id, {
+          status: finalStatus,
+          successfulRecords: importedCount,
+          failedRecords: totalFailed,
+        })
 
-          notify(
-            finalStatus === 'Completed' ? 'Background Import Completed' : 'Import Completed with Errors',
-            `${feed.id}: ${importedCount} imported, ${step3FailedRows.length} skipped.`,
-            finalStatus === 'Completed' ? 'success' : 'warning'
-          )
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String((err as { message?: string })?.message || err)
-          setBgProgress(100)
-          setBgStatus('Failed')
-          updateImportFeedStatus(feed.id, {
-            status: 'Failed',
-            successfulRecords: 0,
-            failedRecords: step3Rows.length,
+        if (step3FailedRows.length > 0) {
+          recordDownload({
+            fileName: `${templateFilename}-import-errors-${feed.id}.xlsx`,
+            fileType: 'Import Error Report',
+            module: importType,
+            recordCount: step3FailedRows.length,
+            downloadKind: 'excel-json',
+            payload: JSON.stringify({
+              rows: step3FailedRows.map((r) => ({
+                Row: r.rowNumber,
+                Status: r.status.toUpperCase(),
+                Reason: r.reason || 'Validation failed',
+                ...r.raw,
+              })),
+              sheetName: 'ImportErrors',
+            }),
           })
-          notify('Background Import Failed', `${feed.id}: ${msg}`, 'error')
         }
-      })()
-    }, 900)
+
+        notify(
+          finalStatus === 'Completed' ? 'Import Completed' : 'Import Completed with Errors',
+          `${feed.id}: ${importedCount} of ${step3ValidRows.length} imported${totalFailed > 0 ? `, ${totalFailed} failed/skipped` : ''}.`,
+          finalStatus === 'Completed' ? 'success' : 'warning'
+        )
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String((err as { message?: string })?.message || err)
+        setBgProgress(100)
+        setBgStatus('Failed')
+        updateImportFeedStatus(feed.id, {
+          status: 'Failed',
+          successfulRecords: 0,
+          failedRecords: step3Rows.length,
+        })
+        notify('Import Failed', `${feed.id}: ${msg}`, 'error')
+      }
+    })()
   }
 
   const s2ValidCount = step2Validated ? step2Validated.filter((r) => r.status === 'valid').length : 0
@@ -503,13 +502,43 @@ export function ThreeStepImportPage<T>({
                     />
                   </div>
                   {(bgStatus === 'Completed' || bgStatus === 'Completed with Errors') && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('/import-feeds')}
-                      className="text-[11px] font-semibold text-blue-600 hover:underline"
-                    >
-                      Open in Import Feeds →
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/import-feeds')}
+                        className="text-[11px] font-semibold text-blue-600 hover:underline"
+                      >
+                        Open in Import Feeds →
+                      </button>
+                      {retryItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const toRetry = [...retryItems]
+                            setBgStatus('Processing')
+                            setBgProgress(10)
+                            void (async () => {
+                              let stillFailed: T[] = []
+                              const okCount = await onConfirmImport(toRetry, (failed) => {
+                                stillFailed = failed
+                              })
+                              setRetryItems(stillFailed)
+                              setBgProgress(100)
+                              const nextStatus = stillFailed.length > 0 ? 'Completed with Errors' : 'Completed'
+                              setBgStatus(nextStatus)
+                              notify(
+                                stillFailed.length > 0 ? 'Retry Finished with Errors' : 'All Retried Rows Saved',
+                                `${okCount} of ${toRetry.length} failed row(s) saved${stillFailed.length > 0 ? `, ${stillFailed.length} still failed` : ''}.`,
+                                stillFailed.length > 0 ? 'warning' : 'success'
+                              )
+                            })()
+                          }}
+                          className="rounded-md border border-amber-400 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100"
+                        >
+                          Retry {retryItems.length} Failed Row(s)
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
